@@ -35,7 +35,9 @@ The frontend follows a component-based architecture with:
 Key API endpoints:
 - `POST /api/game/start` - Initialize new game session
 - `GET /api/drawings/:id` - Fetch drawing data by ID
-- `POST /api/guess` - Submit a guess for the current drawing
+- `POST /api/game/guess` - Submit a guess for the current drawing
+- `POST /api/game/hint` - Request a hint (reveals 1-2 letters)
+- `POST /api/game/skip` - Skip current drawing
 
 ### Data Storage
 - **Current**: In-memory storage using JavaScript Maps for game sessions
@@ -48,10 +50,14 @@ The schema includes a users table and TypeScript interfaces for:
 - GuessResult (correct, answer, pointsEarned)
 
 ### Game Logic
-- Drawings are pre-defined with SVG path data in `server/drawings.ts`
+- Drawings are pre-defined with SVG path data in `server/drawings.ts` (80+ drawings)
 - Each game session tracks: drawing order, current index, score
 - Session IDs generated randomly and stored in HTTP-only cookies
 - Guess validation with case-insensitive matching
+- **Multi-guess gameplay**: Players can guess unlimited times per drawing
+- **Hint system**: Max 3 hints per round, reveals 1-2 letters each
+- **Skip system**: Max 3 skips per game to skip difficult drawings
+- **Scoring formula**: `max(100 - (attempts-1)*10 - hints*15, 10)` - rewards quick correct guesses
 
 ### Design System
 - Uses Poppins/Nunito-style friendly typography
