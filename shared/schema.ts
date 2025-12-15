@@ -35,6 +35,11 @@ export interface GameState {
   currentDrawingId: number | null;
   guessedDrawings: number[];
   gameStatus: "idle" | "playing" | "finished";
+  attempts: number;
+  hintsUsed: number;
+  revealedLetters: number[];
+  maxHints: number;
+  skipsRemaining: number;
 }
 
 // Guess result type
@@ -42,6 +47,17 @@ export interface GuessResult {
   correct: boolean;
   answer: string;
   pointsEarned: number;
+  message?: string;
+}
+
+// Round state for current drawing
+export interface RoundState {
+  attempts: number;
+  hintsUsed: number;
+  revealedLetters: number[];
+  maxHints: number;
+  skipsRemaining: number;
+  answerLength: number;
 }
 
 // API response types

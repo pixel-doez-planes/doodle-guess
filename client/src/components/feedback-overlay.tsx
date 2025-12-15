@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Check, X, ArrowRight, Flag } from "lucide-react";
+import { Check, X, ArrowRight, Flag, SkipForward } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 
 interface FeedbackOverlayProps {
@@ -10,6 +10,8 @@ interface FeedbackOverlayProps {
   pointsEarned: number;
   onNext: () => void;
   isLastRound: boolean;
+  message?: string;
+  isSkip?: boolean;
 }
 
 export function FeedbackOverlay({
@@ -19,6 +21,8 @@ export function FeedbackOverlay({
   pointsEarned,
   onNext,
   isLastRound,
+  message,
+  isSkip = false,
 }: FeedbackOverlayProps) {
   return (
     <AnimatePresence>
@@ -38,7 +42,9 @@ export function FeedbackOverlay({
             <Card className={`w-full max-w-sm overflow-visible ${
               correct 
                 ? "border-green-500/50 dark:border-green-400/50" 
-                : "border-red-500/50 dark:border-red-400/50"
+                : isSkip 
+                  ? "border-yellow-500/50 dark:border-yellow-400/50"
+                  : "border-red-500/50 dark:border-red-400/50"
             }`}>
               <CardContent className="p-6 text-center space-y-4">
                 <motion.div
@@ -48,11 +54,15 @@ export function FeedbackOverlay({
                   className={`w-16 h-16 mx-auto rounded-full flex items-center justify-center ${
                     correct 
                       ? "bg-green-100 dark:bg-green-900/30 text-green-600 dark:text-green-400" 
-                      : "bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400"
+                      : isSkip
+                        ? "bg-yellow-100 dark:bg-yellow-900/30 text-yellow-600 dark:text-yellow-400"
+                        : "bg-red-100 dark:bg-red-900/30 text-red-600 dark:text-red-400"
                   }`}
                 >
                   {correct ? (
                     <Check className="w-8 h-8" />
+                  ) : isSkip ? (
+                    <SkipForward className="w-8 h-8" />
                   ) : (
                     <X className="w-8 h-8" />
                   )}
@@ -63,11 +73,13 @@ export function FeedbackOverlay({
                   className={`text-2xl font-bold mb-1 ${
                     correct 
                       ? "text-green-600 dark:text-green-400" 
-                      : "text-red-600 dark:text-red-400"
+                      : isSkip
+                        ? "text-yellow-600 dark:text-yellow-400"
+                        : "text-red-600 dark:text-red-400"
                   }`}
                   data-testid="text-feedback-result"
                 >
-                    {correct ? "Correct!" : "Not quite!"}
+                    {message || (correct ? "Correct!" : isSkip ? "Skipped!" : "Not quite!")}
                   </h2>
                   
                   <p className="text-muted-foreground">

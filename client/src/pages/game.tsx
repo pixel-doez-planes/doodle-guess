@@ -2,7 +2,7 @@ import { useState, useCallback } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { queryClient, apiRequest } from "@/lib/queryClient";
-import type { Drawing, GameState, GuessResult } from "@shared/schema";
+import type { Drawing, GameState, GuessResult, RoundState } from "@shared/schema";
 import { DrawingCanvas } from "@/components/drawing-canvas";
 import { GuessInput } from "@/components/guess-input";
 import { GameHeader } from "@/components/game-header";
@@ -11,34 +11,57 @@ import { FeedbackOverlay } from "@/components/feedback-overlay";
 import { StartScreen } from "@/components/start-screen";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Loader2, AlertCircle, RefreshCw } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Loader2, AlertCircle, RefreshCw, Lightbulb, SkipForward } from "lucide-react";
+import { useToast } from "@/hooks/use-toast";
+
+const initialGameState: GameState = {
+  currentRound: 0,
+  totalRounds: 10,
+  score: 0,
+  currentDrawingId: null,
+  guessedDrawings: [],
+  gameStatus: "idle",
+  attempts: 0,
+  hintsUsed: 0,
+  revealedLetters: [],
+  maxHints: 3,
+  skipsRemaining: 3,
+};
 
 export default function Game() {
-  const [gameState, setGameState] = useState<GameState>({
-    currentRound: 0,
-    totalRounds: 10,
-    score: 0,
-    currentDrawingId: null,
-    guessedDrawings: [],
-    gameStatus: "idle",
-  });
+  const { toast } = useToast();
+  const [gameState, setGameState] = useState<GameState>(initialGameState);
+  const [answerHint, setAnswerHint] = useState<string>("");
+  const [wrongGuessMessage, setWrongGuessMessage] = useState<string>("");
   
   const [feedbackState, setFeedbackState] = useState<{
     show: boolean;
     correct: boolean;
     answer: string;
     pointsEarned: number;
-  }>({ show: false, correct: false, answer: "", pointsEarned: 0 });
+    message: string;
+    isSkip: boolean;
+  }>({ show: false, correct: false, answer: "", pointsEarned: 0, message: "", isSkip: false });
 
-  const { data: currentDrawing, isLoading: drawingLoading, isError: drawingError, refetch: refetchDrawing } = useQuery<Drawing>({
+  const { data: currentDrawing, isLoading: drawingLoading, isError: drawingError, refetch: refetchDrawing } = useQuery<Drawing & { answerLength: number; answerHint: string }>({
     queryKey: ["/api/drawings", gameState.currentDrawingId],
     enabled: gameState.currentDrawingId !== null && gameState.gameStatus === "playing",
   });
 
+  // Update answer hint when drawing loads
+  if (currentDrawing?.answerHint && answerHint !== currentDrawing.answerHint) {
+    setAnswerHint(currentDrawing.answerHint);
+  }
+
   const startGameMutation = useMutation({
     mutationFn: async () => {
       const response = await apiRequest("POST", "/api/game/start");
-      return response.json() as Promise<{ drawingId: number; totalRounds: number }>;
+      return response.json() as Promise<{ 
+        drawingId: number; 
+        totalRounds: number;
+        roundState: RoundState;
+      }>;
     },
     onSuccess: (data) => {
       setGameState({
@@ -48,7 +71,14 @@ export default function Game() {
         currentDrawingId: data.drawingId,
         guessedDrawings: [],
         gameStatus: "playing",
+        attempts: 0,
+        hintsUsed: 0,
+        revealedLetters: [],
+        maxHints: data.roundState.maxHints,
+        skipsRemaining: data.roundState.skipsRemaining,
       });
+      setAnswerHint("_".repeat(data.roundState.answerLength));
+      setWrongGuessMessage("");
     },
   });
 
@@ -59,61 +89,166 @@ export default function Game() {
         guess,
       });
       return response.json() as Promise<GuessResult & { 
+        nextDrawingId?: number | null;
+        currentRound?: number;
+        totalRounds?: number;
+        score?: number;
+        attempts?: number;
+        roundState: RoundState;
+      }>;
+    },
+    onSuccess: (data) => {
+      if (data.correct) {
+        setFeedbackState({
+          show: true,
+          correct: true,
+          answer: data.answer,
+          pointsEarned: data.pointsEarned,
+          message: data.message || "Correct!",
+          isSkip: false,
+        });
+
+        setGameState((prev) => ({
+          ...prev,
+          score: data.score ?? prev.score,
+          currentRound: data.currentRound ?? prev.currentRound,
+          totalRounds: data.totalRounds ?? prev.totalRounds,
+          currentDrawingId: data.nextDrawingId ?? null,
+          guessedDrawings: prev.currentDrawingId 
+            ? [...prev.guessedDrawings, prev.currentDrawingId]
+            : prev.guessedDrawings,
+          attempts: 0,
+          hintsUsed: 0,
+          revealedLetters: [],
+          skipsRemaining: data.roundState.skipsRemaining,
+        }));
+        setWrongGuessMessage("");
+      } else {
+        // Wrong guess - update attempt count and show message
+        setWrongGuessMessage(data.message || "Try again!");
+        setGameState((prev) => ({
+          ...prev,
+          attempts: data.roundState.attempts,
+        }));
+        
+        // Shake animation feedback could be added here
+        setTimeout(() => setWrongGuessMessage(""), 2000);
+      }
+    },
+  });
+
+  const hintMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiRequest("POST", "/api/game/hint");
+      return response.json() as Promise<{
+        hintsRemaining: number;
+        revealedLetters: number[];
+        answerHint: string;
+        roundState: RoundState;
+      }>;
+    },
+    onSuccess: (data) => {
+      setAnswerHint(data.answerHint);
+      setGameState((prev) => ({
+        ...prev,
+        hintsUsed: data.roundState.hintsUsed,
+        revealedLetters: data.roundState.revealedLetters,
+      }));
+      toast({
+        title: "Hint revealed!",
+        description: `${data.hintsRemaining} hints remaining`,
+      });
+    },
+    onError: () => {
+      toast({
+        title: "No hints left",
+        description: "You've used all your hints for this round",
+        variant: "destructive",
+      });
+    },
+  });
+
+  const skipMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiRequest("POST", "/api/game/skip");
+      return response.json() as Promise<{
+        skipped: boolean;
+        answer: string;
+        skipsRemaining: number;
         nextDrawingId: number | null;
         currentRound: number;
         totalRounds: number;
         score: number;
+        roundState: RoundState;
       }>;
     },
     onSuccess: (data) => {
       setFeedbackState({
         show: true,
-        correct: data.correct,
+        correct: false,
         answer: data.answer,
-        pointsEarned: data.pointsEarned,
+        pointsEarned: 0,
+        message: "Skipped!",
+        isSkip: true,
       });
 
       setGameState((prev) => ({
         ...prev,
-        score: data.score,
         currentRound: data.currentRound,
         totalRounds: data.totalRounds,
+        score: data.score,
         currentDrawingId: data.nextDrawingId,
         guessedDrawings: prev.currentDrawingId 
           ? [...prev.guessedDrawings, prev.currentDrawingId]
           : prev.guessedDrawings,
+        attempts: 0,
+        hintsUsed: 0,
+        revealedLetters: [],
+        skipsRemaining: data.skipsRemaining,
       }));
+      setWrongGuessMessage("");
+    },
+    onError: () => {
+      toast({
+        title: "No skips left",
+        description: "You've used all your skips",
+        variant: "destructive",
+      });
     },
   });
 
   const handleNextRound = useCallback(() => {
-    setFeedbackState({ show: false, correct: false, answer: "", pointsEarned: 0 });
+    setFeedbackState({ show: false, correct: false, answer: "", pointsEarned: 0, message: "", isSkip: false });
+    setAnswerHint("");
     
-    if (gameState.currentRound >= gameState.totalRounds || !gameState.currentDrawingId) {
+    if (!gameState.currentDrawingId) {
       setGameState((prev) => ({ ...prev, gameStatus: "finished" }));
     } else {
       queryClient.invalidateQueries({ queryKey: ["/api/drawings"] });
     }
-  }, [gameState.currentRound, gameState.totalRounds, gameState.currentDrawingId]);
+  }, [gameState.currentDrawingId]);
 
   const handleStartGame = () => {
     startGameMutation.mutate();
   };
 
   const handlePlayAgain = () => {
-    setGameState({
-      currentRound: 0,
-      totalRounds: 10,
-      score: 0,
-      currentDrawingId: null,
-      guessedDrawings: [],
-      gameStatus: "idle",
-    });
-    setFeedbackState({ show: false, correct: false, answer: "", pointsEarned: 0 });
+    setGameState(initialGameState);
+    setFeedbackState({ show: false, correct: false, answer: "", pointsEarned: 0, message: "", isSkip: false });
+    setAnswerHint("");
+    setWrongGuessMessage("");
   };
 
   const handleGuessSubmit = (guess: string) => {
     submitGuessMutation.mutate(guess);
+  };
+
+  const handleHint = () => {
+    hintMutation.mutate();
+  };
+
+  const handleSkip = () => {
+    skipMutation.mutate();
   };
 
   if (gameState.gameStatus === "idle") {
@@ -135,6 +270,8 @@ export default function Game() {
     );
   }
 
+  const hintsRemaining = gameState.maxHints - gameState.hintsUsed;
+
   return (
     <div className="min-h-screen bg-background flex flex-col">
       <GameHeader
@@ -143,7 +280,7 @@ export default function Game() {
         score={gameState.score}
       />
 
-      <main className="flex-1 flex flex-col items-center justify-center px-4 py-6 gap-6">
+      <main className="flex-1 flex flex-col items-center justify-center px-4 py-6 gap-4">
         <AnimatePresence mode="wait">
           {drawingLoading ? (
             <motion.div
@@ -196,11 +333,83 @@ export default function Game() {
           ) : null}
         </AnimatePresence>
 
+        {/* Answer hint display */}
+        {answerHint && gameState.gameStatus === "playing" && !feedbackState.show && (
+          <motion.div 
+            className="text-center space-y-2"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+          >
+            <div 
+              className="text-3xl font-mono tracking-[0.3em] font-bold text-foreground"
+              data-testid="answer-hint"
+            >
+              {answerHint.split('').map((char, i) => (
+                <span 
+                  key={i} 
+                  className={char !== '_' && char !== ' ' ? 'text-primary' : 'text-muted-foreground'}
+                >
+                  {char === ' ' ? '\u00A0\u00A0' : char}
+                </span>
+              ))}
+            </div>
+            <p className="text-sm text-muted-foreground">
+              {currentDrawing?.answerLength || answerHint.replace(/\s/g, '').length} letters
+            </p>
+          </motion.div>
+        )}
+
+        {/* Wrong guess message */}
+        <AnimatePresence>
+          {wrongGuessMessage && (
+            <motion.div
+              initial={{ opacity: 0, y: -10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -10 }}
+              className="text-center"
+            >
+              <Badge variant="secondary" className="text-sm px-4 py-1" data-testid="wrong-guess-message">
+                {wrongGuessMessage}
+              </Badge>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Guess input */}
         <GuessInput
           onSubmit={handleGuessSubmit}
           isSubmitting={submitGuessMutation.isPending}
           disabled={feedbackState.show}
         />
+
+        {/* Action buttons */}
+        <div className="flex gap-3 flex-wrap justify-center">
+          <Button
+            variant="outline"
+            onClick={handleHint}
+            disabled={hintsRemaining <= 0 || feedbackState.show || hintMutation.isPending}
+            data-testid="button-hint"
+          >
+            <Lightbulb className="w-4 h-4 mr-2" />
+            Hint ({hintsRemaining})
+          </Button>
+          <Button
+            variant="outline"
+            onClick={handleSkip}
+            disabled={gameState.skipsRemaining <= 0 || feedbackState.show || skipMutation.isPending}
+            data-testid="button-skip"
+          >
+            <SkipForward className="w-4 h-4 mr-2" />
+            Skip ({gameState.skipsRemaining})
+          </Button>
+        </div>
+
+        {/* Attempt counter */}
+        {gameState.attempts > 0 && !feedbackState.show && (
+          <p className="text-sm text-muted-foreground" data-testid="attempt-counter">
+            Attempts: {gameState.attempts}
+          </p>
+        )}
       </main>
 
       <FeedbackOverlay
@@ -209,7 +418,9 @@ export default function Game() {
         answer={feedbackState.answer}
         pointsEarned={feedbackState.pointsEarned}
         onNext={handleNextRound}
-        isLastRound={gameState.currentRound >= gameState.totalRounds}
+        isLastRound={!gameState.currentDrawingId}
+        message={feedbackState.message}
+        isSkip={feedbackState.isSkip}
       />
     </div>
   );
