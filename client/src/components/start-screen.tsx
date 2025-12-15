@@ -26,7 +26,7 @@ export function StartScreen({ onStart, isLoading }: StartScreenProps) {
             <Pencil className="w-12 h-12 text-primary" />
           </motion.div>
           <h1 className="text-4xl md:text-5xl font-bold bg-gradient-to-r from-primary via-purple-500 to-pink-500 bg-clip-text text-transparent">
-            Doodle Guess
+            Gartic.io (Solo Edition)
           </h1>
         </div>
         <p className="text-lg text-muted-foreground max-w-md mx-auto">
