@@ -154,6 +154,7 @@ export default function Game() {
         hintsUsed: data.roundState.hintsUsed,
         revealedLetters: data.roundState.revealedLetters,
       }));
+      queryClient.invalidateQueries({ queryKey: ["/api/drawings", gameState.currentDrawingId] });
       toast({
         title: "Hint revealed!",
         description: `${data.hintsRemaining} hints remaining`,

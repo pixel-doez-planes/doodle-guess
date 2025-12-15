@@ -1,7 +1,8 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { drawings, getRandomDrawings, checkGuess } from "./drawings";
-import { guessSchema, type RoundState } from "@shared/schema";
+import { guessSchema, type RoundState, insertUserDrawingSchema } from "@shared/schema";
+import { storage } from "./storage";
 
 // In-memory game sessions
 interface GameSession {
@@ -41,15 +42,56 @@ function getNextHintIndices(answer: string, revealed: number[], count: number = 
   return shuffled.slice(0, count);
 }
 
+// Helper to get drawing by ID (supports both built-in and user drawings)
+async function getDrawingById(id: number): Promise<{ id: number; answer: string; hints: string[]; category: string; difficulty: "easy" | "medium" | "hard"; pathData: string } | null> {
+  if (id >= 10000) {
+    const userDrawings = await storage.getApprovedUserDrawings();
+    const userDrawing = userDrawings.find(ud => ud.id === id - 10000);
+    if (userDrawing) {
+      return {
+        id: 10000 + userDrawing.id,
+        answer: userDrawing.answer,
+        hints: [userDrawing.category.toLowerCase()],
+        category: userDrawing.category,
+        difficulty: "medium" as const,
+        pathData: userDrawing.pathData,
+      };
+    }
+    return null;
+  }
+  return drawings.find(d => d.id === id) || null;
+}
+
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
   
   // Start a new game
-  app.post("/api/game/start", (req, res) => {
+  app.post("/api/game/start", async (req, res) => {
     const sessionId = generateSessionId();
-    const gameDrawings = getRandomDrawings(10);
+    
+    // Get built-in drawings
+    const builtInDrawings = getRandomDrawings(10);
+    
+    // Get user-submitted drawings from the database
+    const userDrawings = await storage.getApprovedUserDrawings();
+    
+    // Convert user drawings to Drawing format with IDs starting at 10000
+    const userDrawingsFormatted = userDrawings.map((ud, index) => ({
+      id: 10000 + ud.id,
+      answer: ud.answer,
+      hints: [ud.category.toLowerCase()],
+      category: ud.category,
+      difficulty: "medium" as const,
+      pathData: ud.pathData,
+      isUserDrawing: true,
+    }));
+    
+    // Combine and shuffle all drawings
+    const allDrawings = [...builtInDrawings, ...userDrawingsFormatted];
+    const shuffled = allDrawings.sort(() => Math.random() - 0.5);
+    const gameDrawings = shuffled.slice(0, 10);
     
     const session: GameSession = {
       drawingOrder: gameDrawings.map(d => d.id),
@@ -66,7 +108,7 @@ export async function registerRoutes(
     // Set session cookie
     res.cookie("gameSession", sessionId, { httpOnly: true, maxAge: 3600000 });
     
-    const firstDrawing = drawings.find(d => d.id === session.drawingOrder[0]);
+    const firstDrawing = gameDrawings[0];
     
     res.json({
       drawingId: session.drawingOrder[0],
@@ -83,9 +125,9 @@ export async function registerRoutes(
   });
 
   // Get current drawing
-  app.get("/api/drawings/:id", (req, res) => {
+  app.get("/api/drawings/:id", async (req, res) => {
     const id = parseInt(req.params.id, 10);
-    const drawing = drawings.find(d => d.id === id);
+    const drawing = await getDrawingById(id);
     
     if (!drawing) {
       return res.status(404).json({ error: "Drawing not found" });
@@ -109,7 +151,7 @@ export async function registerRoutes(
   });
 
   // Submit a guess (allows multiple attempts)
-  app.post("/api/game/guess", (req, res) => {
+  app.post("/api/game/guess", async (req, res) => {
     const sessionId = req.cookies?.gameSession;
     const session = sessionId ? gameSessions.get(sessionId) : null;
     
@@ -123,7 +165,7 @@ export async function registerRoutes(
     }
     
     const { drawingId, guess } = parseResult.data;
-    const drawing = drawings.find(d => d.id === drawingId);
+    const drawing = await getDrawingById(drawingId);
     
     if (!drawing) {
       return res.status(404).json({ error: "Drawing not found" });
@@ -146,7 +188,7 @@ export async function registerRoutes(
       session.currentIndex++;
       const hasNext = session.currentIndex < session.drawingOrder.length;
       const nextDrawingId = hasNext ? session.drawingOrder[session.currentIndex] : null;
-      const nextDrawing = hasNext ? drawings.find(d => d.id === nextDrawingId) : null;
+      const nextDrawing = hasNext && nextDrawingId ? await getDrawingById(nextDrawingId) : null;
       
       // Reset round state for next drawing
       session.attempts = 0;
@@ -192,7 +234,7 @@ export async function registerRoutes(
   });
 
   // Request a hint
-  app.post("/api/game/hint", (req, res) => {
+  app.post("/api/game/hint", async (req, res) => {
     const sessionId = req.cookies?.gameSession;
     const session = sessionId ? gameSessions.get(sessionId) : null;
     
@@ -205,7 +247,7 @@ export async function registerRoutes(
     }
     
     const currentDrawingId = session.drawingOrder[session.currentIndex];
-    const drawing = drawings.find(d => d.id === currentDrawingId);
+    const drawing = await getDrawingById(currentDrawingId);
     
     if (!drawing) {
       return res.status(404).json({ error: "Drawing not found" });
@@ -239,7 +281,7 @@ export async function registerRoutes(
   });
 
   // Skip current drawing
-  app.post("/api/game/skip", (req, res) => {
+  app.post("/api/game/skip", async (req, res) => {
     const sessionId = req.cookies?.gameSession;
     const session = sessionId ? gameSessions.get(sessionId) : null;
     
@@ -252,14 +294,14 @@ export async function registerRoutes(
     }
     
     const currentDrawingId = session.drawingOrder[session.currentIndex];
-    const drawing = drawings.find(d => d.id === currentDrawingId);
+    const drawing = await getDrawingById(currentDrawingId);
     
     session.skipsRemaining--;
     session.currentIndex++;
     
     const hasNext = session.currentIndex < session.drawingOrder.length;
     const nextDrawingId = hasNext ? session.drawingOrder[session.currentIndex] : null;
-    const nextDrawing = hasNext ? drawings.find(d => d.id === nextDrawingId) : null;
+    const nextDrawing = hasNext && nextDrawingId ? await getDrawingById(nextDrawingId) : null;
     
     // Reset round state
     session.attempts = 0;
@@ -286,7 +328,7 @@ export async function registerRoutes(
   });
 
   // Get game state
-  app.get("/api/game/state", (req, res) => {
+  app.get("/api/game/state", async (req, res) => {
     const sessionId = req.cookies?.gameSession;
     const session = sessionId ? gameSessions.get(sessionId) : null;
     
@@ -295,7 +337,7 @@ export async function registerRoutes(
     }
     
     const currentDrawingId = session.drawingOrder[session.currentIndex];
-    const drawing = drawings.find(d => d.id === currentDrawingId);
+    const drawing = await getDrawingById(currentDrawingId);
     
     res.json({
       active: true,
@@ -312,6 +354,29 @@ export async function registerRoutes(
         answerLength: drawing?.answer.length || 0,
       } as RoundState,
     });
+  });
+
+  // Submit a user-created drawing
+  app.post("/api/drawings/submit", async (req, res) => {
+    try {
+      const validated = insertUserDrawingSchema.parse(req.body);
+      const drawing = await storage.createUserDrawing(validated);
+      res.json({ success: true, drawing });
+    } catch (error) {
+      res.status(400).json({ error: "Invalid drawing data" });
+    }
+  });
+
+  // Get all approved user drawings
+  app.get("/api/drawings/user", async (req, res) => {
+    const drawings = await storage.getApprovedUserDrawings();
+    res.json(drawings);
+  });
+
+  // Get categories list
+  app.get("/api/categories", (req, res) => {
+    const categories = ["Animals", "Food", "Objects", "Nature", "Sports", "People", "Vehicles", "Buildings"];
+    res.json(categories);
   });
 
   return httpServer;

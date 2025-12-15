@@ -1,7 +1,8 @@
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Pencil, Sparkles, Target, Trophy, Loader2 } from "lucide-react";
+import { Pencil, Sparkles, Target, Trophy, Loader2, PenTool } from "lucide-react";
 import { motion } from "framer-motion";
+import { Link } from "wouter";
 
 interface StartScreenProps {
   onStart: () => void;
@@ -78,6 +79,18 @@ export function StartScreen({ onStart, isLoading }: StartScreenProps) {
                 "Start Game"
               )}
             </Button>
+
+            <Link href="/draw">
+              <Button
+                variant="outline"
+                size="lg"
+                className="w-full text-lg py-6 rounded-xl"
+                data-testid="button-create-drawing"
+              >
+                <PenTool className="w-5 h-5 mr-2" />
+                Create a Drawing
+              </Button>
+            </Link>
           </CardContent>
         </Card>
       </motion.div>
