@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, integer, jsonb } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -16,3 +16,38 @@ export const insertUserSchema = createInsertSchema(users).pick({
 
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
+
+// Drawing type for the game
+export interface Drawing {
+  id: number;
+  answer: string;
+  hints: string[];
+  category: string;
+  difficulty: "easy" | "medium" | "hard";
+  pathData: string; // SVG path data for the drawing
+}
+
+// Game state type
+export interface GameState {
+  currentRound: number;
+  totalRounds: number;
+  score: number;
+  currentDrawingId: number | null;
+  guessedDrawings: number[];
+  gameStatus: "idle" | "playing" | "finished";
+}
+
+// Guess result type
+export interface GuessResult {
+  correct: boolean;
+  answer: string;
+  pointsEarned: number;
+}
+
+// API response types
+export const guessSchema = z.object({
+  drawingId: z.number(),
+  guess: z.string().min(1).max(100),
+});
+
+export type GuessInput = z.infer<typeof guessSchema>;
