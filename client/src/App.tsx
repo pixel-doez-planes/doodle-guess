@@ -11,7 +11,7 @@ function Router() {
   return (
     <Switch>
       <Route path="/" component={Game} />
-      <Route path="/draw" component={Draw} />
+      <Route path="/api/testing/alpha/features/override/draw" component={Draw} />
       <Route component={NotFound} />
     </Switch>
   );

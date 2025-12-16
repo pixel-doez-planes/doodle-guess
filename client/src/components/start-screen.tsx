@@ -80,17 +80,16 @@ export function StartScreen({ onStart, isLoading }: StartScreenProps) {
               )}
             </Button>
 
-            <Link href="/draw">
+            
               <Button
                 variant="outline"
                 size="lg"
-                className="w-full text-lg py-6 rounded-xl"
+                className="w-full text-lg py-6 rounded-xl bg-muted/50 hover:bg-muted"
                 data-testid="button-create-drawing"
               >
                 <PenTool className="w-5 h-5 mr-2" />
-                Create a Drawing
+                Create a Drawing (Coming Soon)
               </Button>
-            </Link>
           </CardContent>
         </Card>
       </motion.div>
