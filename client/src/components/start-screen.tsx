@@ -6,6 +6,7 @@ import { Link } from "wouter";
 
 interface StartScreenProps {
   onStart: () => void;
+  onSpeedStart: () => void;
   isLoading: boolean;
 }
 
@@ -78,6 +79,13 @@ export function StartScreen({ onStart, isLoading }: StartScreenProps) {
               ) : (
                 "Start Game"
               )}
+            </Button>
+            <Button
+              size="lg"
+              className="w-full text-lg py-6 rounded-xl bg-muted/50 hover:bg-muted text-primary"
+              data-testid="button-start-game"
+            >
+             Speed Round (Coming Soon)
             </Button>
 
             
