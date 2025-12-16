@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { drawings, getRandomDrawings, checkGuess } from "./drawings";
-import { guessSchema, type RoundState, insertUserDrawingSchema } from "@shared/schema";
+import { guessSchema, type RoundState, insertUserDrawingSchema, ROUND_DURATION_MS } from "@shared/schema";
 import { storage } from "./storage";
 
 // In-memory game sessions
@@ -13,6 +13,8 @@ interface GameSession {
   hintsUsed: number;
   revealedLetters: number[];
   skipsRemaining: number;
+  roundStartTime: number;
+  roundDurationMs: number;
 }
 
 const gameSessions = new Map<string, GameSession>();
@@ -93,6 +95,7 @@ export async function registerRoutes(
     const shuffled = allDrawings.sort(() => Math.random() - 0.5);
     const gameDrawings = shuffled.slice(0, 10);
     
+    const now = Date.now();
     const session: GameSession = {
       drawingOrder: gameDrawings.map(d => d.id),
       currentIndex: 0,
@@ -101,6 +104,8 @@ export async function registerRoutes(
       hintsUsed: 0,
       revealedLetters: [],
       skipsRemaining: 3,
+      roundStartTime: now,
+      roundDurationMs: ROUND_DURATION_MS,
     };
     
     gameSessions.set(sessionId, session);
@@ -120,6 +125,8 @@ export async function registerRoutes(
         maxHints: 3,
         skipsRemaining: 3,
         answerLength: firstDrawing?.answer.length || 0,
+        roundStartTime: now,
+        roundDurationMs: ROUND_DURATION_MS,
       } as RoundState,
     });
   });
@@ -191,9 +198,11 @@ export async function registerRoutes(
       const nextDrawing = hasNext && nextDrawingId ? await getDrawingById(nextDrawingId) : null;
       
       // Reset round state for next drawing
+      const newRoundTime = Date.now();
       session.attempts = 0;
       session.hintsUsed = 0;
       session.revealedLetters = [];
+      session.roundStartTime = newRoundTime;
       
       res.json({
         correct: true,
@@ -211,6 +220,8 @@ export async function registerRoutes(
           maxHints: 3,
           skipsRemaining: session.skipsRemaining,
           answerLength: nextDrawing?.answer.length || 0,
+          roundStartTime: newRoundTime,
+          roundDurationMs: session.roundDurationMs,
         } as RoundState,
       });
     } else {
@@ -228,6 +239,8 @@ export async function registerRoutes(
           maxHints: 3,
           skipsRemaining: session.skipsRemaining,
           answerLength: drawing.answer.length,
+          roundStartTime: session.roundStartTime,
+          roundDurationMs: session.roundDurationMs,
         } as RoundState,
       });
     }
@@ -276,6 +289,8 @@ export async function registerRoutes(
         maxHints: 3,
         skipsRemaining: session.skipsRemaining,
         answerLength: drawing.answer.length,
+        roundStartTime: session.roundStartTime,
+        roundDurationMs: session.roundDurationMs,
       } as RoundState,
     });
   });
@@ -304,9 +319,11 @@ export async function registerRoutes(
     const nextDrawing = hasNext && nextDrawingId ? await getDrawingById(nextDrawingId) : null;
     
     // Reset round state
+    const newRoundTime = Date.now();
     session.attempts = 0;
     session.hintsUsed = 0;
     session.revealedLetters = [];
+    session.roundStartTime = newRoundTime;
     
     res.json({
       skipped: true,
@@ -323,6 +340,55 @@ export async function registerRoutes(
         maxHints: 3,
         skipsRemaining: session.skipsRemaining,
         answerLength: nextDrawing?.answer.length || 0,
+        roundStartTime: newRoundTime,
+        roundDurationMs: session.roundDurationMs,
+      } as RoundState,
+    });
+  });
+
+  // Handle timeout - when timer runs out
+  app.post("/api/game/timeout", async (req, res) => {
+    const sessionId = req.cookies?.gameSession;
+    const session = sessionId ? gameSessions.get(sessionId) : null;
+    
+    if (!session) {
+      return res.status(400).json({ error: "No active game session" });
+    }
+    
+    const currentDrawingId = session.drawingOrder[session.currentIndex];
+    const drawing = await getDrawingById(currentDrawingId);
+    
+    // Advance to next round (doesn't use a skip)
+    session.currentIndex++;
+    
+    const hasNext = session.currentIndex < session.drawingOrder.length;
+    const nextDrawingId = hasNext ? session.drawingOrder[session.currentIndex] : null;
+    const nextDrawing = hasNext && nextDrawingId ? await getDrawingById(nextDrawingId) : null;
+    
+    // Reset round state
+    const newRoundTime = Date.now();
+    session.attempts = 0;
+    session.hintsUsed = 0;
+    session.revealedLetters = [];
+    session.roundStartTime = newRoundTime;
+    
+    res.json({
+      timedOut: true,
+      answer: drawing?.answer || "",
+      skipsRemaining: session.skipsRemaining,
+      nextDrawingId,
+      currentRound: hasNext ? session.currentIndex + 1 : session.currentIndex,
+      totalRounds: session.drawingOrder.length,
+      score: session.score,
+      roundState: {
+        attempts: 0,
+        hintsUsed: 0,
+        revealedLetters: [],
+        maxHints: 3,
+        skipsRemaining: session.skipsRemaining,
+        answerLength: nextDrawing?.answer.length || 0,
+        roundStartTime: newRoundTime,
+        roundDurationMs: session.roundDurationMs,
       } as RoundState,
     });
   });
@@ -352,6 +418,8 @@ export async function registerRoutes(
         maxHints: 3,
         skipsRemaining: session.skipsRemaining,
         answerLength: drawing?.answer.length || 0,
+        roundStartTime: session.roundStartTime,
+        roundDurationMs: session.roundDurationMs,
       } as RoundState,
     });
   });

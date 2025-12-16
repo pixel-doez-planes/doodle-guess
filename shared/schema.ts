@@ -47,6 +47,9 @@ export interface Drawing {
   pathData: string; // SVG path data for the drawing
 }
 
+// Timer configuration
+export const ROUND_DURATION_MS = 60000; // 60 seconds per round
+
 // Game state type
 export interface GameState {
   currentRound: number;
@@ -60,6 +63,8 @@ export interface GameState {
   revealedLetters: number[];
   maxHints: number;
   skipsRemaining: number;
+  roundStartTime: number;
+  roundDurationMs: number;
 }
 
 // Guess result type
@@ -78,6 +83,8 @@ export interface RoundState {
   maxHints: number;
   skipsRemaining: number;
   answerLength: number;
+  roundStartTime: number;
+  roundDurationMs: number;
 }
 
 // API response types

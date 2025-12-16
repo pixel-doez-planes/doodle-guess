@@ -1,8 +1,9 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import type { Drawing, GameState, GuessResult, RoundState } from "@shared/schema";
+import { ROUND_DURATION_MS } from "@shared/schema";
 import { DrawingCanvas } from "@/components/drawing-canvas";
 import { GuessInput } from "@/components/guess-input";
 import { GameHeader } from "@/components/game-header";
@@ -12,7 +13,7 @@ import { StartScreen } from "@/components/start-screen";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, AlertCircle, RefreshCw, Lightbulb, SkipForward } from "lucide-react";
+import { Loader2, AlertCircle, RefreshCw, Lightbulb, SkipForward, Clock } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 
 const initialGameState: GameState = {
@@ -27,6 +28,8 @@ const initialGameState: GameState = {
   revealedLetters: [],
   maxHints: 3,
   skipsRemaining: 3,
+  roundStartTime: 0,
+  roundDurationMs: ROUND_DURATION_MS,
 };
 
 export default function Game() {
@@ -34,6 +37,8 @@ export default function Game() {
   const [gameState, setGameState] = useState<GameState>(initialGameState);
   const [answerHint, setAnswerHint] = useState<string>("");
   const [wrongGuessMessage, setWrongGuessMessage] = useState<string>("");
+  const [timeRemaining, setTimeRemaining] = useState<number>(0);
+  const timerRef = useRef<NodeJS.Timeout | null>(null);
   
   const [feedbackState, setFeedbackState] = useState<{
     show: boolean;
@@ -42,7 +47,8 @@ export default function Game() {
     pointsEarned: number;
     message: string;
     isSkip: boolean;
-  }>({ show: false, correct: false, answer: "", pointsEarned: 0, message: "", isSkip: false });
+    isTimeout: boolean;
+  }>({ show: false, correct: false, answer: "", pointsEarned: 0, message: "", isSkip: false, isTimeout: false });
 
   const { data: currentDrawing, isLoading: drawingLoading, isError: drawingError, refetch: refetchDrawing } = useQuery<Drawing & { answerLength: number; answerHint: string }>({
     queryKey: ["/api/drawings", gameState.currentDrawingId],
@@ -76,6 +82,8 @@ export default function Game() {
         revealedLetters: [],
         maxHints: data.roundState.maxHints,
         skipsRemaining: data.roundState.skipsRemaining,
+        roundStartTime: data.roundState.roundStartTime,
+        roundDurationMs: data.roundState.roundDurationMs,
       });
       setAnswerHint("_".repeat(data.roundState.answerLength));
       setWrongGuessMessage("");
@@ -106,6 +114,7 @@ export default function Game() {
           pointsEarned: data.pointsEarned,
           message: data.message || "Correct!",
           isSkip: false,
+          isTimeout: false,
         });
 
         setGameState((prev) => ({
@@ -121,6 +130,8 @@ export default function Game() {
           hintsUsed: 0,
           revealedLetters: [],
           skipsRemaining: data.roundState.skipsRemaining,
+          roundStartTime: data.roundState.roundStartTime,
+          roundDurationMs: data.roundState.roundDurationMs,
         }));
         setWrongGuessMessage("");
       } else {
@@ -191,6 +202,7 @@ export default function Game() {
         pointsEarned: 0,
         message: "Skipped!",
         isSkip: true,
+        isTimeout: false,
       });
 
       setGameState((prev) => ({
@@ -206,6 +218,8 @@ export default function Game() {
         hintsUsed: 0,
         revealedLetters: [],
         skipsRemaining: data.skipsRemaining,
+        roundStartTime: data.roundState.roundStartTime,
+        roundDurationMs: data.roundState.roundDurationMs,
       }));
       setWrongGuessMessage("");
     },
@@ -218,8 +232,113 @@ export default function Game() {
     },
   });
 
+  const timeoutMutation = useMutation({
+    mutationFn: async () => {
+      const response = await apiRequest("POST", "/api/game/timeout");
+      return response.json() as Promise<{
+        timedOut: boolean;
+        answer: string;
+        skipsRemaining: number;
+        nextDrawingId: number | null;
+        currentRound: number;
+        totalRounds: number;
+        score: number;
+        roundState: RoundState;
+      }>;
+    },
+    onSuccess: (data) => {
+      setFeedbackState({
+        show: true,
+        correct: false,
+        answer: data.answer,
+        pointsEarned: 0,
+        message: "Time's up!",
+        isSkip: false,
+        isTimeout: true,
+      });
+
+      setGameState((prev) => ({
+        ...prev,
+        currentRound: data.currentRound,
+        totalRounds: data.totalRounds,
+        score: data.score,
+        currentDrawingId: data.nextDrawingId,
+        guessedDrawings: prev.currentDrawingId 
+          ? [...prev.guessedDrawings, prev.currentDrawingId]
+          : prev.guessedDrawings,
+        attempts: 0,
+        hintsUsed: 0,
+        revealedLetters: [],
+        skipsRemaining: data.skipsRemaining,
+        roundStartTime: data.roundState.roundStartTime,
+        roundDurationMs: data.roundState.roundDurationMs,
+      }));
+      setWrongGuessMessage("");
+    },
+  });
+
+  // Refs to track timeout state across renders
+  const timeoutTriggeredRef = useRef(false);
+  const lastRoundStartTimeRef = useRef(0);
+
+  // Reset timeout flag only when roundStartTime actually changes to a new value
+  useEffect(() => {
+    if (gameState.roundStartTime !== lastRoundStartTimeRef.current && gameState.roundStartTime > 0) {
+      lastRoundStartTimeRef.current = gameState.roundStartTime;
+      timeoutTriggeredRef.current = false;
+    }
+  }, [gameState.roundStartTime]);
+
+  // Timer countdown effect
+  useEffect(() => {
+    // Don't run timer when not playing, feedback is showing, or timeout already triggered for this round
+    if (gameState.gameStatus !== "playing" || feedbackState.show || timeoutTriggeredRef.current) {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+      return;
+    }
+
+    const updateTimer = () => {
+      // Double-check timeout hasn't been triggered
+      if (timeoutTriggeredRef.current) {
+        if (timerRef.current) {
+          clearInterval(timerRef.current);
+          timerRef.current = null;
+        }
+        return;
+      }
+
+      const now = Date.now();
+      const elapsed = now - gameState.roundStartTime;
+      const remaining = Math.max(0, gameState.roundDurationMs - elapsed);
+      setTimeRemaining(remaining);
+
+      // Trigger timeout only once per round
+      if (remaining <= 0 && !timeoutTriggeredRef.current && !timeoutMutation.isPending) {
+        timeoutTriggeredRef.current = true;
+        if (timerRef.current) {
+          clearInterval(timerRef.current);
+          timerRef.current = null;
+        }
+        timeoutMutation.mutate();
+      }
+    };
+
+    updateTimer();
+    timerRef.current = setInterval(updateTimer, 100);
+
+    return () => {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, [gameState.gameStatus, gameState.roundStartTime, gameState.roundDurationMs, feedbackState.show]);
+
   const handleNextRound = useCallback(() => {
-    setFeedbackState({ show: false, correct: false, answer: "", pointsEarned: 0, message: "", isSkip: false });
+    setFeedbackState({ show: false, correct: false, answer: "", pointsEarned: 0, message: "", isSkip: false, isTimeout: false });
     setAnswerHint("");
     
     if (!gameState.currentDrawingId) {
@@ -235,9 +354,10 @@ export default function Game() {
 
   const handlePlayAgain = () => {
     setGameState(initialGameState);
-    setFeedbackState({ show: false, correct: false, answer: "", pointsEarned: 0, message: "", isSkip: false });
+    setFeedbackState({ show: false, correct: false, answer: "", pointsEarned: 0, message: "", isSkip: false, isTimeout: false });
     setAnswerHint("");
     setWrongGuessMessage("");
+    setTimeRemaining(0);
   };
 
   const handleGuessSubmit = (guess: string) => {
@@ -273,6 +393,9 @@ export default function Game() {
 
   const hintsRemaining = gameState.maxHints - gameState.hintsUsed;
 
+  const timerSeconds = Math.ceil(timeRemaining / 1000);
+  const timerColor = timerSeconds <= 10 ? "text-destructive" : timerSeconds <= 20 ? "text-yellow-500" : "text-primary";
+
   return (
     <div className="min-h-screen bg-background flex flex-col">
       <GameHeader
@@ -280,6 +403,23 @@ export default function Game() {
         totalRounds={gameState.totalRounds}
         score={gameState.score}
       />
+
+      {/* Timer display */}
+      {gameState.gameStatus === "playing" && !feedbackState.show && (
+        <div className="flex justify-center py-2">
+          <motion.div 
+            className={`flex items-center gap-2 px-4 py-2 rounded-full bg-muted ${timerColor}`}
+            animate={timerSeconds <= 10 ? { scale: [1, 1.05, 1] } : {}}
+            transition={{ repeat: Infinity, duration: 0.5 }}
+            data-testid="timer-display"
+          >
+            <Clock className="w-5 h-5" />
+            <span className="text-xl font-bold font-mono" data-testid="timer-seconds">
+              {timerSeconds}s
+            </span>
+          </motion.div>
+        </div>
+      )}
 
       <main className="flex-1 flex flex-col items-center justify-center px-4 py-6 gap-4">
         <AnimatePresence mode="wait">
