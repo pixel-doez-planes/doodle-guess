@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { drawings, getRandomDrawings, checkGuess } from "./drawings";
-import { guessSchema, type RoundState, insertUserDrawingSchema, ROUND_DURATION_MS } from "@shared/schema";
+import { guessSchema, type RoundState, insertUserDrawingSchema, ROUND_DURATION_MS, SPEED_ROUND_DURATION_MS, SPEED_ROUND_COUNT } from "@shared/schema";
 import { storage } from "./storage";
 
 // In-memory game sessions
@@ -72,9 +72,13 @@ export async function registerRoutes(
   // Start a new game
   app.post("/api/game/start", async (req, res) => {
     const sessionId = generateSessionId();
+    const speedMode = req.body?.speedMode === true;
     
-    // Get built-in drawings
-    const builtInDrawings = getRandomDrawings(10);
+    const roundCount = speedMode ? SPEED_ROUND_COUNT : 10;
+    const roundDuration = speedMode ? SPEED_ROUND_DURATION_MS : ROUND_DURATION_MS;
+    
+    // Get built-in drawings (more for speed mode)
+    const builtInDrawings = getRandomDrawings(roundCount);
     
     // Get user-submitted drawings from the database
     const userDrawings = await storage.getApprovedUserDrawings();
@@ -93,7 +97,7 @@ export async function registerRoutes(
     // Combine and shuffle all drawings
     const allDrawings = [...builtInDrawings, ...userDrawingsFormatted];
     const shuffled = allDrawings.sort(() => Math.random() - 0.5);
-    const gameDrawings = shuffled.slice(0, 10);
+    const gameDrawings = shuffled.slice(0, roundCount);
     
     const now = Date.now();
     const session: GameSession = {
@@ -105,7 +109,7 @@ export async function registerRoutes(
       revealedLetters: [],
       skipsRemaining: 3,
       roundStartTime: now,
-      roundDurationMs: ROUND_DURATION_MS,
+      roundDurationMs: roundDuration,
     };
     
     gameSessions.set(sessionId, session);
@@ -126,7 +130,7 @@ export async function registerRoutes(
         skipsRemaining: 3,
         answerLength: firstDrawing?.answer.length || 0,
         roundStartTime: now,
-        roundDurationMs: ROUND_DURATION_MS,
+        roundDurationMs: roundDuration,
       } as RoundState,
     });
   });

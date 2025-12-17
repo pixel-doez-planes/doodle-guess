@@ -49,6 +49,8 @@ export interface Drawing {
 
 // Timer configuration
 export const ROUND_DURATION_MS = 60000; // 60 seconds per round
+export const SPEED_ROUND_DURATION_MS = 20000; // 20 seconds per round in speed mode
+export const SPEED_ROUND_COUNT = 20; // 20 rounds in speed mode
 
 // Game state type
 export interface GameState {

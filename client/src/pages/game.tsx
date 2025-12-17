@@ -61,8 +61,8 @@ export default function Game() {
   }
 
   const startGameMutation = useMutation({
-    mutationFn: async () => {
-      const response = await apiRequest("POST", "/api/game/start");
+    mutationFn: async (speedMode: boolean = false) => {
+      const response = await apiRequest("POST", "/api/game/start", { speedMode });
       return response.json() as Promise<{ 
         drawingId: number; 
         totalRounds: number;
@@ -349,7 +349,11 @@ export default function Game() {
   }, [gameState.currentDrawingId]);
 
   const handleStartGame = () => {
-    startGameMutation.mutate();
+    startGameMutation.mutate(false);
+  };
+  
+  const handleSpeedGame = () => {
+    startGameMutation.mutate(true);
   };
 
   const handlePlayAgain = () => {
@@ -376,6 +380,7 @@ export default function Game() {
     return (
       <StartScreen 
         onStart={handleStartGame} 
+        onSpeedStart={handleSpeedGame}
         isLoading={startGameMutation.isPending} 
       />
     );

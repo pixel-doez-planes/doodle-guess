@@ -10,7 +10,7 @@ interface StartScreenProps {
   isLoading: boolean;
 }
 
-export function StartScreen({ onStart, isLoading }: StartScreenProps) {
+export function StartScreen({ onStart, onSpeedStart, isLoading }: StartScreenProps) {
   return (
     <div className="min-h-screen bg-background flex flex-col items-center justify-center px-4 py-8">
       <motion.div
@@ -82,10 +82,20 @@ export function StartScreen({ onStart, isLoading }: StartScreenProps) {
             </Button>
             <Button
               size="lg"
-              className="w-full text-lg py-6 rounded-xl bg-muted/50 hover:bg-muted text-primary"
-              data-testid="button-start-game"
+              onClick={onSpeedStart}
+              disabled={isLoading}
+              variant="secondary"
+              className="w-full text-lg py-6 rounded-xl"
+              data-testid="button-speed-round"
             >
-             Speed Round (Coming Soon)
+              {isLoading ? (
+                <>
+                  <Loader2 className="w-5 h-5 mr-2 animate-spin" />
+                  Starting...
+                </>
+              ) : (
+                "Speed Round (20 rounds, 20s each)"
+              )}
             </Button>
 
             
