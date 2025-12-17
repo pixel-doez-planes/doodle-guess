@@ -25,6 +25,15 @@ export default function DrawingsViewer() {
 
   const { data, isLoading } = useQuery<{ drawings: Drawing[]; total: number; categories: string[] }>({
     queryKey: ["/api/admin/drawings", page, search, category],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      params.set("page", String(page));
+      if (search) params.set("search", search);
+      if (category) params.set("category", category);
+      const res = await fetch(`/api/admin/drawings?${params.toString()}`);
+      if (!res.ok) throw new Error("Failed to fetch drawings");
+      return res.json();
+    },
   });
 
   const drawings = data?.drawings || [];
