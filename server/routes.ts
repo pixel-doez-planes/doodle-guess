@@ -73,8 +73,9 @@ export async function registerRoutes(
   app.post("/api/game/start", async (req, res) => {
     const sessionId = generateSessionId();
     const speedMode = req.body?.speedMode === true;
+    const endlessMode = req.body?.endlessMode === true;
     
-    const roundCount = speedMode ? SPEED_ROUND_COUNT : 10;
+    const roundCount = speedMode ? SPEED_ROUND_COUNT : endlessMode ? 1000 : 10;
     const roundDuration = speedMode ? SPEED_ROUND_DURATION_MS : ROUND_DURATION_MS;
     
     // Get built-in drawings (more for speed mode)
@@ -97,7 +98,17 @@ export async function registerRoutes(
     // Combine and shuffle all drawings
     const allDrawings = [...builtInDrawings, ...userDrawingsFormatted];
     const shuffled = allDrawings.sort(() => Math.random() - 0.5);
-    const gameDrawings = shuffled.slice(0, roundCount);
+    
+    // For endless mode, repeat drawings to fill the round count
+    let gameDrawings = shuffled.slice(0, roundCount);
+    if (endlessMode && shuffled.length < roundCount) {
+      gameDrawings = [];
+      while (gameDrawings.length < roundCount) {
+        const reshuffled = [...shuffled].sort(() => Math.random() - 0.5);
+        gameDrawings.push(...reshuffled);
+      }
+      gameDrawings = gameDrawings.slice(0, roundCount);
+    }
     
     const now = Date.now();
     const session: GameSession = {

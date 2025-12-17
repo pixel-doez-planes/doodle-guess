@@ -61,8 +61,8 @@ export default function Game() {
   }
 
   const startGameMutation = useMutation({
-    mutationFn: async (speedMode: boolean = false) => {
-      const response = await apiRequest("POST", "/api/game/start", { speedMode });
+    mutationFn: async (options: { speedMode?: boolean; endlessMode?: boolean } = {}) => {
+      const response = await apiRequest("POST", "/api/game/start", options);
       return response.json() as Promise<{ 
         drawingId: number; 
         totalRounds: number;
@@ -349,11 +349,15 @@ export default function Game() {
   }, [gameState.currentDrawingId]);
 
   const handleStartGame = () => {
-    startGameMutation.mutate(false);
+    startGameMutation.mutate({});
+  };
+  
+  const handleEndlessGame = () => {
+    startGameMutation.mutate({ endlessMode: true });
   };
   
   const handleSpeedGame = () => {
-    startGameMutation.mutate(true);
+    startGameMutation.mutate({ speedMode: true });
   };
 
   const handlePlayAgain = () => {
@@ -381,12 +385,14 @@ export default function Game() {
       <StartScreen 
         onStart={handleStartGame} 
         onSpeedStart={handleSpeedGame}
+        onEndlessStart={handleEndlessGame}
         isLoading={startGameMutation.isPending} 
       />
     );
   }
 
   if (gameState.gameStatus === "finished") {
+    localStorage.setItem("highscore", gameState.score.toString())
     return (
       <GameResults
         score={gameState.score}
@@ -407,6 +413,7 @@ export default function Game() {
         currentRound={gameState.currentRound}
         totalRounds={gameState.totalRounds}
         score={gameState.score}
+        highscore={localStorage.getItem("highscore") || 0}
       />
 
       {/* Timer display */}

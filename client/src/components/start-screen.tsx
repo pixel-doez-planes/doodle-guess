@@ -7,10 +7,11 @@ import { Link } from "wouter";
 interface StartScreenProps {
   onStart: () => void;
   onSpeedStart: () => void;
+  onEndlessStart: () => void
   isLoading: boolean;
 }
 
-export function StartScreen({ onStart, onSpeedStart, isLoading }: StartScreenProps) {
+export function StartScreen({ onStart, onSpeedStart, onEndlessStart, isLoading }: StartScreenProps) {
   return (
     <div className="min-h-screen bg-background flex flex-col items-center justify-center px-4 py-8">
       <motion.div
@@ -95,6 +96,24 @@ export function StartScreen({ onStart, onSpeedStart, isLoading }: StartScreenPro
                 </>
               ) : (
                 "Speed Round (20 rounds, 20s each)"
+              )}
+            </Button>
+            {/* Endless Mode */}
+            <Button
+              variant="outline"
+              size="lg"
+              className="w-full text-lg py-6 rounded-xl bg-muted/50 hover:bg-muted"
+              data-testid="button-endless-mode"
+              onClick={onEndlessStart}
+              disabled={isLoading}
+            >
+              {isLoading ? (
+                <>
+                  <Loader2 className="w-5 h-5 mr-2 animate-spin" />
+                  Starting...
+                </>
+              ) : (
+                "Endless Mode"
               )}
             </Button>
 

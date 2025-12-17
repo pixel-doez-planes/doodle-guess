@@ -1,13 +1,14 @@
 import { Badge } from "@/components/ui/badge";
-import { Trophy, Target } from "lucide-react";
+import { Trophy, Target, Medal } from "lucide-react";
 
 interface GameHeaderProps {
   currentRound: number;
   totalRounds: number;
   score: number;
+  highscore: any;
 }
 
-export function GameHeader({ currentRound, totalRounds, score }: GameHeaderProps) {
+export function GameHeader({ currentRound, totalRounds, score, highscore }: GameHeaderProps) {
   return (
     <header className="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
       <div className="container mx-auto flex h-16 items-center justify-between px-4 gap-4">
@@ -30,6 +31,10 @@ export function GameHeader({ currentRound, totalRounds, score }: GameHeaderProps
           >
             <Trophy className="w-4 h-4 text-yellow-500" />
             <span className="font-bold">{score}</span>
+          </Badge>
+          <Badge variant="secondary" className="flex items-center gap-1 px-3 py-1.5">
+            <Medal className="w-4 h-4 text-yellow-500" />
+            <span className="font-bold">{highscore}</span>
           </Badge>
         </div>
       </div>
