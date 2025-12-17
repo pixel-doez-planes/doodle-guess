@@ -1,7 +1,8 @@
 import type { Drawing } from "@shared/schema";
+import { proceduralDrawings } from "./procedural-drawings";
 
 // Pre-built drawings with SVG path data
-export const drawings: Drawing[] = [
+const baseDrawings: Drawing[] = [
   // EASY - Nature
   {
     id: 1,
@@ -812,6 +813,9 @@ export const drawings: Drawing[] = [
     pathData: "M80 300 L160 140 L180 160 L200 120 L220 160 L240 140 L320 300 Z M180 120 L180 80 Q200 60 220 80 M200 120 L200 90 Q210 80 220 90 M165 140 Q180 120 195 140 M205 140 Q220 120 235 140"
   }
 ];
+
+// Combine base drawings with procedural drawings for production
+export const drawings: Drawing[] = [...baseDrawings, ...proceduralDrawings];
 
 // Get random drawings for a game session
 export function getRandomDrawings(count: number = 10): Drawing[] {
