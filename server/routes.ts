@@ -462,6 +462,57 @@ export async function registerRoutes(
     res.json(categories);
   });
 
+  // Admin endpoint to view all drawings (hidden URL for developers)
+  app.get("/api/admin/drawings", async (req, res) => {
+    const page = parseInt(req.query.page as string) || 1;
+    const search = (req.query.search as string) || "";
+    const category = (req.query.category as string) || "all";
+    const pageSize = 24;
+
+    // Get all drawings (built-in + user drawings)
+    const userDrawings = await storage.getApprovedUserDrawings();
+    const userDrawingsFormatted = userDrawings.map((ud) => ({
+      id: 10000 + ud.id,
+      answer: ud.answer,
+      hints: [ud.category.toLowerCase()],
+      category: ud.category,
+      difficulty: "medium" as const,
+      pathData: ud.pathData,
+    }));
+
+    let allDrawings = [...drawings, ...userDrawingsFormatted];
+
+    // Get unique categories
+    const categoriesSet = new Set(allDrawings.map(d => d.category));
+    const categories = Array.from(categoriesSet).sort();
+
+    // Filter by search
+    if (search) {
+      const searchLower = search.toLowerCase();
+      allDrawings = allDrawings.filter(d => 
+        d.answer.toLowerCase().includes(searchLower)
+      );
+    }
+
+    // Filter by category
+    if (category && category !== "all") {
+      allDrawings = allDrawings.filter(d => d.category === category);
+    }
+
+    // Paginate
+    const total = allDrawings.length;
+    const start = (page - 1) * pageSize;
+    const paginatedDrawings = allDrawings.slice(start, start + pageSize);
+
+    res.json({
+      drawings: paginatedDrawings,
+      total,
+      categories,
+      page,
+      pageSize,
+    });
+  });
+
   return httpServer;
 }
 
