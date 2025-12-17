@@ -7,11 +7,13 @@ import NotFound from "@/pages/not-found";
 import Game from "@/pages/game";
 import Draw from "@/pages/draw";
 import DrawingsViewer from "@/pages/drawings-viewer";
+import Docs from "@/pages/docs";
 
 function Router() {
   return (
     <Switch>
       <Route path="/" component={Game} />
+      <Route path="/docs" component={Docs} />
       <Route path="/api/testing/alpha/features/override/draw" component={Draw} />
       <Route path="/admin/doodle-docs-9x7k2m" component={DrawingsViewer} />
       <Route component={NotFound} />
