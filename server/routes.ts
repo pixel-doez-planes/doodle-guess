@@ -151,8 +151,305 @@ export async function registerRoutes(
       } as RoundState,
     });
   });
-  app.post("/api/games/ai/start", async (req, res) => {
-    const gemini 
+  // AI Mode game sessions
+  interface AIGameSession extends GameSession {
+    aiMode: true;
+    aiScore: number;
+    aiGuessTime: number; // When the AI will guess (timestamp)
+    aiHasGuessed: boolean;
+    playerWonRound: boolean | null;
+  }
+  
+  const aiGameSessions = new Map<string, AIGameSession>();
+  
+  // Calculate AI guess delay based on difficulty (in ms)
+  function getAIGuessDelay(difficulty: "easy" | "medium" | "hard"): number {
+    const base = {
+      easy: 8000,    // AI guesses easy drawings in 8-15s
+      medium: 15000, // AI guesses medium drawings in 15-30s  
+      hard: 25000,   // AI guesses hard drawings in 25-45s
+    };
+    const variance = {
+      easy: 7000,
+      medium: 15000,
+      hard: 20000,
+    };
+    return base[difficulty] + Math.random() * variance[difficulty];
+  }
+
+  // Start AI mode game
+  app.post("/api/game/ai/start", async (req, res) => {
+    const sessionId = generateSessionId();
+    const roundCount = 10;
+    const roundDuration = ROUND_DURATION_MS;
+    
+    const builtInDrawings = getRandomDrawings(roundCount);
+    const userDrawings = await storage.getApprovedUserDrawings();
+    
+    const userDrawingsFormatted = userDrawings.map((ud) => ({
+      id: 10000 + ud.id,
+      answer: ud.answer,
+      hints: [ud.category.toLowerCase()],
+      category: ud.category,
+      difficulty: "medium" as const,
+      pathData: ud.pathData,
+    }));
+    
+    const allDrawings = [...builtInDrawings, ...userDrawingsFormatted];
+    const shuffled = allDrawings.sort(() => Math.random() - 0.5);
+    const gameDrawings = shuffled.slice(0, roundCount);
+    
+    const now = Date.now();
+    const firstDrawing = gameDrawings[0];
+    const aiGuessDelay = getAIGuessDelay(firstDrawing?.difficulty || "medium");
+    
+    const session: AIGameSession = {
+      drawingOrder: gameDrawings.map(d => d.id),
+      currentIndex: 0,
+      score: 0,
+      attempts: 0,
+      hintsUsed: 0,
+      revealedLetters: [],
+      skipsRemaining: 3,
+      roundStartTime: now,
+      roundDurationMs: roundDuration,
+      aiMode: true,
+      aiScore: 0,
+      aiGuessTime: now + aiGuessDelay,
+      aiHasGuessed: false,
+      playerWonRound: null,
+    };
+    
+    aiGameSessions.set(sessionId, session);
+    
+    res.cookie("aiGameSession", sessionId, { httpOnly: true, maxAge: 3600000 });
+    
+    res.json({
+      drawingId: session.drawingOrder[0],
+      totalRounds: session.drawingOrder.length,
+      aiGuessTime: session.aiGuessTime,
+      roundState: {
+        attempts: 0,
+        hintsUsed: 0,
+        revealedLetters: [],
+        maxHints: 3,
+        skipsRemaining: 3,
+        answerLength: firstDrawing?.answer.length || 0,
+        roundStartTime: now,
+        roundDurationMs: roundDuration,
+      } as RoundState,
+    });
+  });
+
+  // Get AI game state (for polling)
+  app.get("/api/game/ai/state", async (req, res) => {
+    const sessionId = req.cookies?.aiGameSession;
+    if (!sessionId) {
+      return res.status(401).json({ error: "No AI game session" });
+    }
+    
+    const session = aiGameSessions.get(sessionId);
+    if (!session) {
+      return res.status(404).json({ error: "AI game session not found" });
+    }
+    
+    const now = Date.now();
+    const timeRemaining = Math.max(0, session.roundStartTime + session.roundDurationMs - now);
+    const aiTimeRemaining = Math.max(0, session.aiGuessTime - now);
+    
+    // Check if AI has guessed (time passed)
+    const aiJustGuessed = !session.aiHasGuessed && now >= session.aiGuessTime;
+    
+    if (aiJustGuessed && session.playerWonRound === null) {
+      // AI wins this round
+      session.aiHasGuessed = true;
+      session.playerWonRound = false;
+      session.aiScore += 100;
+    }
+    
+    res.json({
+      currentRound: session.currentIndex + 1,
+      totalRounds: session.drawingOrder.length,
+      playerScore: session.score,
+      aiScore: session.aiScore,
+      currentDrawingId: session.drawingOrder[session.currentIndex],
+      timeRemaining,
+      aiTimeRemaining,
+      aiHasGuessed: session.aiHasGuessed,
+      playerWonRound: session.playerWonRound,
+      gameOver: session.currentIndex >= session.drawingOrder.length,
+    });
+  });
+
+  // Submit guess in AI mode
+  app.post("/api/game/ai/guess", async (req, res) => {
+    const sessionId = req.cookies?.aiGameSession;
+    if (!sessionId) {
+      return res.status(401).json({ error: "No AI game session" });
+    }
+    
+    const session = aiGameSessions.get(sessionId);
+    if (!session) {
+      return res.status(404).json({ error: "AI game session not found" });
+    }
+    
+    const parseResult = guessSchema.safeParse(req.body);
+    if (!parseResult.success) {
+      return res.status(400).json({ error: "Invalid guess format" });
+    }
+    
+    const { guess } = parseResult.data;
+    const drawingId = session.drawingOrder[session.currentIndex];
+    const drawing = await getDrawingById(drawingId);
+    
+    if (!drawing) {
+      return res.status(404).json({ error: "Drawing not found" });
+    }
+    
+    session.attempts++;
+    const now = Date.now();
+    
+    // Check if AI already guessed
+    if (session.aiHasGuessed || now >= session.aiGuessTime) {
+      session.aiHasGuessed = true;
+      if (session.playerWonRound === null) {
+        session.playerWonRound = false;
+        session.aiScore += 100;
+      }
+    }
+    
+    const isCorrect = checkGuess(guess, drawing.answer);
+    
+    if (isCorrect) {
+      let pointsEarned = 0;
+      let message = "";
+      
+      if (!session.aiHasGuessed && session.playerWonRound === null) {
+        // Player beat the AI!
+        session.playerWonRound = true;
+        pointsEarned = calculatePoints(session.attempts, session.hintsUsed);
+        session.score += pointsEarned;
+        message = "You beat the AI!";
+      } else {
+        // AI already guessed - player gets partial points
+        pointsEarned = Math.floor(calculatePoints(session.attempts, session.hintsUsed) / 2);
+        session.score += pointsEarned;
+        message = "Correct, but AI was faster!";
+      }
+      
+      // Move to next round
+      session.currentIndex++;
+      session.attempts = 0;
+      session.hintsUsed = 0;
+      session.revealedLetters = [];
+      session.aiHasGuessed = false;
+      session.playerWonRound = null;
+      
+      const gameOver = session.currentIndex >= session.drawingOrder.length;
+      let nextDrawingId = null;
+      let nextAiGuessTime = 0;
+      
+      if (!gameOver) {
+        nextDrawingId = session.drawingOrder[session.currentIndex];
+        const nextDrawing = await getDrawingById(nextDrawingId);
+        session.roundStartTime = now;
+        session.aiGuessTime = now + getAIGuessDelay(nextDrawing?.difficulty || "medium");
+        nextAiGuessTime = session.aiGuessTime;
+      }
+      
+      return res.json({
+        correct: true,
+        answer: drawing.answer,
+        pointsEarned,
+        message,
+        playerScore: session.score,
+        aiScore: session.aiScore,
+        nextDrawingId,
+        nextAiGuessTime,
+        currentRound: session.currentIndex + 1,
+        totalRounds: session.drawingOrder.length,
+        gameOver,
+        roundState: {
+          attempts: 0,
+          hintsUsed: 0,
+          revealedLetters: [],
+          maxHints: 3,
+          skipsRemaining: session.skipsRemaining,
+          answerLength: 0,
+          roundStartTime: session.roundStartTime,
+          roundDurationMs: session.roundDurationMs,
+        },
+      });
+    }
+    
+    // Wrong guess
+    res.json({
+      correct: false,
+      answer: "",
+      pointsEarned: 0,
+      message: "Try again!",
+      playerScore: session.score,
+      aiScore: session.aiScore,
+      attempts: session.attempts,
+    });
+  });
+
+  // Skip in AI mode (AI gets the point)
+  app.post("/api/game/ai/skip", async (req, res) => {
+    const sessionId = req.cookies?.aiGameSession;
+    if (!sessionId) {
+      return res.status(401).json({ error: "No AI game session" });
+    }
+    
+    const session = aiGameSessions.get(sessionId);
+    if (!session) {
+      return res.status(404).json({ error: "AI game session not found" });
+    }
+    
+    if (session.skipsRemaining <= 0) {
+      return res.status(400).json({ error: "No skips remaining" });
+    }
+    
+    const drawingId = session.drawingOrder[session.currentIndex];
+    const drawing = await getDrawingById(drawingId);
+    
+    // AI gets the point when player skips
+    session.aiScore += 100;
+    session.skipsRemaining--;
+    
+    // Move to next round
+    session.currentIndex++;
+    session.attempts = 0;
+    session.hintsUsed = 0;
+    session.revealedLetters = [];
+    session.aiHasGuessed = false;
+    session.playerWonRound = null;
+    
+    const gameOver = session.currentIndex >= session.drawingOrder.length;
+    const now = Date.now();
+    let nextDrawingId = null;
+    let nextAiGuessTime = 0;
+    
+    if (!gameOver) {
+      nextDrawingId = session.drawingOrder[session.currentIndex];
+      const nextDrawing = await getDrawingById(nextDrawingId);
+      session.roundStartTime = now;
+      session.aiGuessTime = now + getAIGuessDelay(nextDrawing?.difficulty || "medium");
+      nextAiGuessTime = session.aiGuessTime;
+    }
+    
+    res.json({
+      skipped: true,
+      answer: drawing?.answer || "",
+      playerScore: session.score,
+      aiScore: session.aiScore,
+      nextDrawingId,
+      nextAiGuessTime,
+      currentRound: session.currentIndex + 1,
+      totalRounds: session.drawingOrder.length,
+      gameOver,
+      skipsRemaining: session.skipsRemaining,
+    });
   })
   // Get current drawing
   app.get("/api/drawings/:id", async (req, res) => {
