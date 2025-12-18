@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
+import { useLocation } from "wouter";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import type { Drawing, GameState, GuessResult, RoundState } from "@shared/schema";
 import { ROUND_DURATION_MS } from "@shared/schema";
@@ -34,6 +35,7 @@ const initialGameState: GameState = {
 
 export default function Game() {
   const { toast } = useToast();
+  const [, setLocation] = useLocation();
   const [gameState, setGameState] = useState<GameState>(initialGameState);
   const [answerHint, setAnswerHint] = useState<string>("");
   const [wrongGuessMessage, setWrongGuessMessage] = useState<string>("");
@@ -386,6 +388,7 @@ export default function Game() {
         onStart={handleStartGame} 
         onSpeedStart={handleSpeedGame}
         onEndlessStart={handleEndlessGame}
+        onAIStart={() => setLocation("/ai")}
         isLoading={startGameMutation.isPending} 
       />
     );

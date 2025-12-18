@@ -1,17 +1,18 @@
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Pencil, Sparkles, Target, Trophy, Loader2 } from "lucide-react";
+import { Pencil, Sparkles, Target, Trophy, Loader2, Bot } from "lucide-react";
 import { motion } from "framer-motion";
 import { Link } from "wouter";
 
 interface StartScreenProps {
   onStart: () => void;
   onSpeedStart: () => void;
-  onEndlessStart: () => void
+  onEndlessStart: () => void;
+  onAIStart: () => void;
   isLoading: boolean;
 }
 
-export function StartScreen({ onStart, onSpeedStart, onEndlessStart, isLoading }: StartScreenProps) {
+export function StartScreen({ onStart, onSpeedStart, onEndlessStart, onAIStart, isLoading }: StartScreenProps) {
   return (
     <div className="h-screen bg-background flex flex-col items-center justify-center px-4 py-4 overflow-hidden">
       <motion.div
@@ -110,6 +111,25 @@ export function StartScreen({ onStart, onSpeedStart, onEndlessStart, isLoading }
                 </>
               ) : (
                 "Endless Mode"
+              )}
+            </Button>
+            <Button
+              variant="outline"
+              className="w-full rounded-lg bg-gradient-to-r from-purple-500/10 to-blue-500/10"
+              data-testid="button-ai-mode"
+              onClick={onAIStart}
+              disabled={isLoading}
+            >
+              {isLoading ? (
+                <>
+                  <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                  Starting...
+                </>
+              ) : (
+                <>
+                  <Bot className="w-4 h-4 mr-2" />
+                  Play Against AI
+                </>
               )}
             </Button>
           </CardContent>

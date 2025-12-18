@@ -318,7 +318,7 @@ export async function registerRoutes(
       }
     }
     
-    const isCorrect = checkGuess(guess, drawing.answer);
+    const isCorrect = checkGuess(drawing, guess);
     
     if (isCorrect) {
       let pointsEarned = 0;
