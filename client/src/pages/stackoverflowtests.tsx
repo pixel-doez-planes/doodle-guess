@@ -518,20 +518,20 @@ const MachinesList: React.FC<MachinesListProps> = ({ machines, onDataUpdate, use
           </div>
         </div>
       )}
-    </div>
 
-    {/* Modal */}
-    <Modal
-      isOpen={modal.isOpen}
-      onClose={hideModal}
-      title={modal.title}
-      message={modal.message}
-      type={modal.type}
-      showCancel={modal.showCancel}
-      onConfirm={modal.onConfirm}
-      confirmText={modal.confirmText}
-      cancelText={modal.cancelText}
-    />
+      {/* Modal */}
+      <Modal
+        isOpen={modal.isOpen}
+        onClose={hideModal}
+        title={modal.title}
+        message={modal.message}
+        type={modal.type}
+        showCancel={modal.showCancel}
+        onConfirm={modal.onConfirm}
+        confirmText={modal.confirmText}
+        cancelText={modal.cancelText}
+      />
+    </div>
   );
 };
 
