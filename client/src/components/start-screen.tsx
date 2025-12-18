@@ -127,8 +127,8 @@ export function StartScreen({ onStart, onSpeedStart, onEndlessStart, onAIStart, 
                 </>
               ) : (
                 <>
-                  <Bot className="w-4 h-4 mr-2" />
-                  Play Against AI
+                  <Sparkles className="w-4 h-4 mr-2" />
+                  AI Guesses Your Drawing
                 </>
               )}
             </Button>

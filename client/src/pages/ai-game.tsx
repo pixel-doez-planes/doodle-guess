@@ -1,388 +1,490 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
-import { apiRequest } from "@/lib/queryClient";
-import type { Drawing, RoundState } from "@shared/schema";
-import { DrawingCanvas } from "@/components/drawing-canvas";
-import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
-import { Progress } from "@/components/ui/progress";
-import { Loader2, Bot, User, Trophy, SkipForward, Home } from "lucide-react";
-import { useToast } from "@/hooks/use-toast";
 import { Link } from "wouter";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { apiRequest } from "@/lib/queryClient";
+import { Pencil, Eraser, Trash2, ArrowLeft, Minus, Plus, Wand2, RefreshCw, Trophy, X, Check, Loader2, Sparkles } from "lucide-react";
 
-interface AIGameState {
-  currentRound: number;
-  totalRounds: number;
-  playerScore: number;
-  aiScore: number;
-  currentDrawingId: number | null;
-  aiGuessTime: number;
-  gameStatus: "idle" | "playing" | "finished";
-  skipsRemaining: number;
+interface Point {
+  x: number;
+  y: number;
+}
+
+interface Stroke {
+  points: Point[];
+  color: string;
+  width: number;
+}
+
+const WORDS = [
+  "cat", "dog", "house", "tree", "sun", "moon", "star", "flower", "car", "boat",
+  "fish", "bird", "apple", "banana", "pizza", "cake", "book", "phone", "chair", "table",
+  "heart", "cloud", "rain", "snow", "fire", "water", "mountain", "beach", "bridge", "clock",
+  "guitar", "piano", "drum", "hat", "shoe", "glasses", "umbrella", "balloon", "rocket", "plane",
+  "train", "bicycle", "soccer", "basketball", "tennis", "butterfly", "spider", "snake", "elephant", "lion"
+];
+
+function getRandomWord(): string {
+  return WORDS[Math.floor(Math.random() * WORDS.length)];
 }
 
 export default function AIGame() {
-  const { toast } = useToast();
-  const [gameState, setGameState] = useState<AIGameState>({
-    currentRound: 0,
-    totalRounds: 10,
-    playerScore: 0,
-    aiScore: 0,
-    currentDrawingId: null,
-    aiGuessTime: 0,
-    gameStatus: "idle",
-    skipsRemaining: 3,
-  });
-  const [guess, setGuess] = useState("");
-  const [answerHint, setAnswerHint] = useState("");
-  const [aiTimeRemaining, setAiTimeRemaining] = useState(0);
-  const [timeRemaining, setTimeRemaining] = useState(60);
-  const [message, setMessage] = useState("");
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
-  const pollRef = useRef<NodeJS.Timeout | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [isDrawing, setIsDrawing] = useState(false);
+  const [strokes, setStrokes] = useState<Stroke[]>([]);
+  const [currentStroke, setCurrentStroke] = useState<Point[]>([]);
+  const [brushColor, setBrushColor] = useState("#1a1a2e");
+  const [brushSize, setBrushSize] = useState(4);
+  const [tool, setTool] = useState<"pen" | "eraser">("pen");
+  
+  const [targetWord, setTargetWord] = useState(() => getRandomWord());
+  const [round, setRound] = useState(1);
+  const [score, setScore] = useState(0);
+  const [aiGuess, setAiGuess] = useState<{ guess: string; confidence: string; correct: boolean } | null>(null);
+  const [gameOver, setGameOver] = useState(false);
+  const [results, setResults] = useState<{ word: string; aiGuess: string; correct: boolean }[]>([]);
 
-  const { data: currentDrawing, isLoading: drawingLoading, refetch: refetchDrawing } = useQuery<Drawing & { answerLength: number; answerHint: string }>({
-    queryKey: ["/api/drawings", gameState.currentDrawingId],
-    enabled: gameState.currentDrawingId !== null && gameState.gameStatus === "playing",
-  });
-
-  // Update answer hint when drawing loads
-  useEffect(() => {
-    if (currentDrawing?.answerHint) {
-      setAnswerHint(currentDrawing.answerHint);
-    }
-  }, [currentDrawing?.answerHint]);
-
-  // Timer for AI countdown
-  useEffect(() => {
-    if (gameState.gameStatus !== "playing" || !gameState.aiGuessTime) return;
-    
-    const updateTimer = () => {
-      const now = Date.now();
-      const remaining = Math.max(0, gameState.aiGuessTime - now);
-      setAiTimeRemaining(Math.ceil(remaining / 1000));
-      
-      if (remaining <= 0) {
-        // AI has guessed, poll for state update
-        pollGameState();
-      }
-    };
-    
-    updateTimer();
-    timerRef.current = setInterval(updateTimer, 100);
-    
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
-  }, [gameState.aiGuessTime, gameState.gameStatus]);
-
-  // Poll for game state updates
-  const pollGameState = async () => {
-    try {
-      const res = await fetch("/api/game/ai/state", { credentials: "include" });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.aiHasGuessed && data.playerWonRound === false) {
-          setMessage("AI guessed correctly!");
-          toast({ title: "AI wins this round!", variant: "destructive" });
-        }
-        setGameState(prev => ({
-          ...prev,
-          playerScore: data.playerScore,
-          aiScore: data.aiScore,
-          currentRound: data.currentRound,
-          gameStatus: data.gameOver ? "finished" : prev.gameStatus,
-        }));
-      }
-    } catch (e) {
-      console.error("Failed to poll state:", e);
-    }
-  };
-
-  const startGameMutation = useMutation({
-    mutationFn: async () => {
-      const response = await apiRequest("POST", "/api/game/ai/start");
-      return response.json();
-    },
-    onSuccess: (data) => {
-      setGameState({
-        currentRound: 1,
-        totalRounds: data.totalRounds,
-        playerScore: 0,
-        aiScore: 0,
-        currentDrawingId: data.drawingId,
-        aiGuessTime: data.aiGuessTime,
-        gameStatus: "playing",
-        skipsRemaining: 3,
-      });
-      setAnswerHint("_".repeat(data.roundState.answerLength));
-      setGuess("");
-      setMessage("");
-    },
+  const { data: aiStatus } = useQuery<{ configured: boolean }>({
+    queryKey: ["/api/ai/status"],
   });
 
   const guessMutation = useMutation({
-    mutationFn: async (guessText: string) => {
-      const response = await apiRequest("POST", "/api/game/ai/guess", {
-        drawingId: gameState.currentDrawingId,
-        guess: guessText,
+    mutationFn: async (imageData: string) => {
+      const res = await apiRequest("POST", "/api/ai/guess-drawing", {
+        imageData,
+        targetWord,
       });
-      return response.json();
+      return res.json();
     },
     onSuccess: (data) => {
+      setAiGuess(data);
+      setResults(prev => [...prev, { word: targetWord, aiGuess: data.guess, correct: data.correct }]);
       if (data.correct) {
-        setMessage(data.message);
-        toast({ 
-          title: data.message, 
-          description: `+${data.pointsEarned} points`,
-        });
-        
-        if (data.gameOver) {
-          setGameState(prev => ({
-            ...prev,
-            playerScore: data.playerScore,
-            aiScore: data.aiScore,
-            gameStatus: "finished",
-          }));
-        } else {
-          setGameState(prev => ({
-            ...prev,
-            currentRound: data.currentRound,
-            playerScore: data.playerScore,
-            aiScore: data.aiScore,
-            currentDrawingId: data.nextDrawingId,
-            aiGuessTime: data.nextAiGuessTime,
-          }));
-          setGuess("");
-        }
-      } else {
-        setMessage("Try again!");
+        setScore(s => s + 100);
       }
     },
   });
 
-  const skipMutation = useMutation({
-    mutationFn: async () => {
-      const response = await apiRequest("POST", "/api/game/ai/skip");
-      return response.json();
-    },
-    onSuccess: (data) => {
-      toast({ 
-        title: "Skipped!", 
-        description: `The answer was: ${data.answer}`,
-        variant: "destructive",
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    
+    strokes.forEach((stroke) => {
+      if (stroke.points.length < 2) return;
+      ctx.beginPath();
+      ctx.strokeStyle = stroke.color;
+      ctx.lineWidth = stroke.width;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.moveTo(stroke.points[0].x, stroke.points[0].y);
+      stroke.points.forEach((point) => {
+        ctx.lineTo(point.x, point.y);
       });
-      
-      if (data.gameOver) {
-        setGameState(prev => ({
-          ...prev,
-          playerScore: data.playerScore,
-          aiScore: data.aiScore,
-          gameStatus: "finished",
-          skipsRemaining: data.skipsRemaining,
-        }));
-      } else {
-        setGameState(prev => ({
-          ...prev,
-          currentRound: data.currentRound,
-          playerScore: data.playerScore,
-          aiScore: data.aiScore,
-          currentDrawingId: data.nextDrawingId,
-          aiGuessTime: data.nextAiGuessTime,
-          skipsRemaining: data.skipsRemaining,
-        }));
-        setGuess("");
-      }
-    },
-  });
+      ctx.stroke();
+    });
 
-  const handleGuess = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (guess.trim()) {
-      guessMutation.mutate(guess.trim());
+    if (currentStroke.length > 1) {
+      ctx.beginPath();
+      ctx.strokeStyle = tool === "eraser" ? "#ffffff" : brushColor;
+      ctx.lineWidth = tool === "eraser" ? brushSize * 3 : brushSize;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.moveTo(currentStroke[0].x, currentStroke[0].y);
+      currentStroke.forEach((point) => {
+        ctx.lineTo(point.x, point.y);
+      });
+      ctx.stroke();
     }
+  }, [strokes, currentStroke, brushColor, brushSize, tool]);
+
+  const getCanvasPoint = (e: React.MouseEvent | React.TouchEvent): Point => {
+    const canvas = canvasRef.current;
+    if (!canvas) return { x: 0, y: 0 };
+    
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    
+    if ("touches" in e) {
+      const touch = e.touches[0];
+      return {
+        x: (touch.clientX - rect.left) * scaleX,
+        y: (touch.clientY - rect.top) * scaleY,
+      };
+    }
+    
+    return {
+      x: (e.clientX - rect.left) * scaleX,
+      y: (e.clientY - rect.top) * scaleY,
+    };
   };
 
-  // Idle state - show start button
-  if (gameState.gameStatus === "idle") {
-    return (
-      <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4" data-testid="ai-game-page">
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="text-center"
-        >
-          <div className="flex items-center justify-center gap-3 mb-4">
-            <Bot className="w-12 h-12 text-primary" />
-            <h1 className="text-4xl font-bold">Play Against AI</h1>
-          </div>
-          <p className="text-muted-foreground mb-6 max-w-md">
-            Race against the AI to guess each drawing first! The AI will guess based on difficulty - can you beat it?
-          </p>
-          <Button
-            size="lg"
-            onClick={() => startGameMutation.mutate()}
-            disabled={startGameMutation.isPending}
-            data-testid="button-start-ai-game"
-          >
-            {startGameMutation.isPending ? (
-              <>
-                <Loader2 className="w-5 h-5 mr-2 animate-spin" />
-                Starting...
-              </>
-            ) : (
-              "Start Game"
-            )}
-          </Button>
-          <div className="mt-4">
-            <Link href="/">
-              <Button variant="ghost" size="sm" data-testid="button-back-home">
-                <Home className="w-4 h-4 mr-2" />
-                Back to Menu
-              </Button>
-            </Link>
-          </div>
-        </motion.div>
-      </div>
-    );
-  }
+  const startDrawing = (e: React.MouseEvent | React.TouchEvent) => {
+    if (aiGuess) return;
+    e.preventDefault();
+    setIsDrawing(true);
+    const point = getCanvasPoint(e);
+    setCurrentStroke([point]);
+  };
 
-  // Game finished
-  if (gameState.gameStatus === "finished") {
-    const playerWon = gameState.playerScore > gameState.aiScore;
-    const tie = gameState.playerScore === gameState.aiScore;
+  const draw = (e: React.MouseEvent | React.TouchEvent) => {
+    if (!isDrawing || aiGuess) return;
+    e.preventDefault();
+    const point = getCanvasPoint(e);
+    setCurrentStroke((prev) => [...prev, point]);
+  };
+
+  const stopDrawing = () => {
+    if (!isDrawing) return;
+    setIsDrawing(false);
+    if (currentStroke.length > 1) {
+      setStrokes((prev) => [
+        ...prev,
+        {
+          points: currentStroke,
+          color: tool === "eraser" ? "#ffffff" : brushColor,
+          width: tool === "eraser" ? brushSize * 3 : brushSize,
+        },
+      ]);
+    }
+    setCurrentStroke([]);
+  };
+
+  const clearCanvas = () => {
+    setStrokes([]);
+    setCurrentStroke([]);
+  };
+
+  const handleSubmitDrawing = () => {
+    const canvas = canvasRef.current;
+    if (!canvas || strokes.length === 0) return;
     
+    const imageData = canvas.toDataURL("image/png");
+    guessMutation.mutate(imageData);
+  };
+
+  const handleNextRound = () => {
+    if (round >= 10) {
+      setGameOver(true);
+      return;
+    }
+    
+    setRound(r => r + 1);
+    setTargetWord(getRandomWord());
+    setAiGuess(null);
+    clearCanvas();
+  };
+
+  const handlePlayAgain = () => {
+    setRound(1);
+    setScore(0);
+    setTargetWord(getRandomWord());
+    setAiGuess(null);
+    setGameOver(false);
+    setResults([]);
+    clearCanvas();
+  };
+
+  const colors = [
+    "#1a1a2e", "#e94560", "#0f3460", "#16c79a", 
+    "#f9a826", "#8b5cf6", "#ec4899", "#06b6d4"
+  ];
+
+  if (!aiStatus?.configured) {
     return (
-      <div className="min-h-screen bg-background flex flex-col items-center justify-center p-4" data-testid="ai-game-results">
-        <motion.div
-          initial={{ opacity: 0, scale: 0.9 }}
-          animate={{ opacity: 1, scale: 1 }}
-          className="text-center"
-        >
-          <Trophy className={`w-16 h-16 mx-auto mb-4 ${playerWon ? "text-yellow-500" : "text-muted-foreground"}`} />
-          <h1 className="text-4xl font-bold mb-2">
-            {tie ? "It's a Tie!" : playerWon ? "You Win!" : "AI Wins!"}
-          </h1>
-          <div className="flex justify-center gap-8 my-6">
-            <div className="text-center">
-              <User className="w-8 h-8 mx-auto mb-2 text-primary" />
-              <div className="text-3xl font-bold">{gameState.playerScore}</div>
-              <div className="text-sm text-muted-foreground">Your Score</div>
-            </div>
-            <div className="text-center">
-              <Bot className="w-8 h-8 mx-auto mb-2 text-muted-foreground" />
-              <div className="text-3xl font-bold">{gameState.aiScore}</div>
-              <div className="text-sm text-muted-foreground">AI Score</div>
-            </div>
-          </div>
-          <div className="flex gap-4 justify-center">
-            <Button onClick={() => startGameMutation.mutate()} data-testid="button-play-again">
-              Play Again
-            </Button>
+      <div className="min-h-screen bg-gradient-to-br from-purple-50 via-pink-50 to-orange-50 dark:from-gray-900 dark:via-purple-900/20 dark:to-gray-900 p-4 flex items-center justify-center">
+        <Card className="max-w-md overflow-visible">
+          <CardContent className="p-6 text-center">
+            <Wand2 className="w-12 h-12 mx-auto mb-4 text-purple-500" />
+            <h2 className="text-xl font-bold mb-2">AI Not Configured</h2>
+            <p className="text-muted-foreground mb-4">
+              The GEMINI_API_KEY needs to be set up to use this feature. 
+              Get a free API key from ai.google.dev and add it to your environment.
+            </p>
             <Link href="/">
-              <Button variant="outline" data-testid="button-back-home">
-                <Home className="w-4 h-4 mr-2" />
-                Back to Menu
+              <Button data-testid="button-back-home">
+                <ArrowLeft className="w-4 h-4 mr-2" />
+                Back to Game
               </Button>
             </Link>
-          </div>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
+
+  if (gameOver) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-purple-50 via-pink-50 to-orange-50 dark:from-gray-900 dark:via-purple-900/20 dark:to-gray-900 p-4 flex items-center justify-center">
+        <motion.div
+          initial={{ scale: 0.9, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          className="w-full max-w-md"
+        >
+          <Card className="overflow-visible">
+            <CardContent className="p-6 text-center">
+              <Trophy className="w-16 h-16 mx-auto mb-4 text-yellow-500" />
+              <h2 className="text-2xl font-bold mb-2">Game Over!</h2>
+              <p className="text-3xl font-bold text-purple-600 mb-4">{score} points</p>
+              <p className="text-muted-foreground mb-6">
+                The AI correctly guessed {results.filter(r => r.correct).length} out of 10 drawings
+              </p>
+              
+              <div className="space-y-2 mb-6 max-h-48 overflow-y-auto">
+                {results.map((r, i) => (
+                  <div key={i} className="flex items-center justify-between gap-2 text-sm p-2 rounded-md bg-muted/50">
+                    <span className="font-medium">{r.word}</span>
+                    <span className="text-muted-foreground">{r.aiGuess}</span>
+                    {r.correct ? (
+                      <Check className="w-4 h-4 text-green-500 shrink-0" />
+                    ) : (
+                      <X className="w-4 h-4 text-red-500 shrink-0" />
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <Button onClick={handlePlayAgain} data-testid="button-play-again">
+                  <RefreshCw className="w-4 h-4 mr-2" />
+                  Play Again
+                </Button>
+                <Link href="/">
+                  <Button variant="outline" className="w-full" data-testid="button-back-home">
+                    <ArrowLeft className="w-4 h-4 mr-2" />
+                    Back to Menu
+                  </Button>
+                </Link>
+              </div>
+            </CardContent>
+          </Card>
         </motion.div>
       </div>
     );
   }
 
-  // Playing state
   return (
-    <div className="min-h-screen bg-background p-4" data-testid="ai-game-playing">
-      <div className="max-w-2xl mx-auto">
-        <div className="flex justify-between items-center mb-4">
+    <div className="min-h-screen bg-gradient-to-br from-purple-50 via-pink-50 to-orange-50 dark:from-gray-900 dark:via-purple-900/20 dark:to-gray-900 p-4">
+      <div className="max-w-4xl mx-auto">
+        <div className="flex items-center justify-between gap-4 mb-4">
           <div className="flex items-center gap-4">
-            <div className="flex items-center gap-2">
-              <User className="w-5 h-5 text-primary" />
-              <span className="font-bold" data-testid="text-player-score">{gameState.playerScore}</span>
-            </div>
-            <div className="text-muted-foreground">vs</div>
-            <div className="flex items-center gap-2">
-              <Bot className="w-5 h-5" />
-              <span className="font-bold" data-testid="text-ai-score">{gameState.aiScore}</span>
+            <Link href="/">
+              <Button variant="ghost" size="icon" data-testid="button-back-home">
+                <ArrowLeft className="w-5 h-5" />
+              </Button>
+            </Link>
+            <div>
+              <h1 className="text-xl font-bold text-foreground flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-purple-500" />
+                AI Guesses Your Drawing
+              </h1>
+              <p className="text-sm text-muted-foreground">Round {round}/10</p>
             </div>
           </div>
-          <Badge variant="secondary" data-testid="text-round">
-            Round {gameState.currentRound}/{gameState.totalRounds}
+          <Badge variant="secondary" className="text-lg px-3 py-1" data-testid="text-score">
+            {score} pts
           </Badge>
         </div>
 
-        <Card className="mb-4">
-          <CardContent className="p-4">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-sm text-muted-foreground">AI guessing in...</span>
-              <span className={`font-bold ${aiTimeRemaining <= 5 ? "text-destructive" : ""}`}>
-                {aiTimeRemaining}s
-              </span>
-            </div>
-            <Progress value={(aiTimeRemaining / 30) * 100} className="h-2" />
-          </CardContent>
-        </Card>
-
-        <Card className="mb-4">
-          <CardContent className="p-0">
-            {drawingLoading ? (
-              <div className="h-64 flex items-center justify-center">
-                <Loader2 className="w-8 h-8 animate-spin text-muted-foreground" />
+        <div className="grid md:grid-cols-[1fr_280px] gap-4">
+          <Card className="overflow-visible">
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-center gap-2">
+                <span className="text-muted-foreground">Draw:</span>
+                <span className="text-2xl font-bold text-purple-600 uppercase" data-testid="text-target-word">
+                  {targetWord}
+                </span>
               </div>
-            ) : currentDrawing ? (
-              <DrawingCanvas pathData={currentDrawing.pathData} category={currentDrawing.category} />
-            ) : (
-              <div className="h-64 flex items-center justify-center text-muted-foreground">
-                No drawing loaded
+            </CardHeader>
+            <CardContent className="p-4">
+              <div className="flex flex-wrap items-center gap-2 mb-4">
+                <Button
+                  variant={tool === "pen" ? "default" : "outline"}
+                  size="icon"
+                  onClick={() => setTool("pen")}
+                  disabled={!!aiGuess}
+                  data-testid="button-tool-pen"
+                >
+                  <Pencil className="w-4 h-4" />
+                </Button>
+                <Button
+                  variant={tool === "eraser" ? "default" : "outline"}
+                  size="icon"
+                  onClick={() => setTool("eraser")}
+                  disabled={!!aiGuess}
+                  data-testid="button-tool-eraser"
+                >
+                  <Eraser className="w-4 h-4" />
+                </Button>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  onClick={clearCanvas}
+                  disabled={!!aiGuess}
+                  data-testid="button-clear-canvas"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </Button>
+
+                <div className="flex items-center gap-1 ml-2">
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    onClick={() => setBrushSize(Math.max(2, brushSize - 2))}
+                    disabled={!!aiGuess}
+                    data-testid="button-brush-smaller"
+                  >
+                    <Minus className="w-4 h-4" />
+                  </Button>
+                  <span className="w-8 text-center text-sm">{brushSize}</span>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    onClick={() => setBrushSize(Math.min(20, brushSize + 2))}
+                    disabled={!!aiGuess}
+                    data-testid="button-brush-larger"
+                  >
+                    <Plus className="w-4 h-4" />
+                  </Button>
+                </div>
+
+                <div className="flex gap-1 ml-2">
+                  {colors.map((color) => (
+                    <button
+                      key={color}
+                      className={`w-7 h-7 rounded-md border-2 transition-transform ${
+                        brushColor === color ? "border-foreground scale-110" : "border-transparent"
+                      } ${aiGuess ? "opacity-50 cursor-not-allowed" : ""}`}
+                      style={{ backgroundColor: color }}
+                      onClick={() => !aiGuess && setBrushColor(color)}
+                      disabled={!!aiGuess}
+                      data-testid={`button-color-${color.slice(1)}`}
+                    />
+                  ))}
+                </div>
               </div>
-            )}
-          </CardContent>
-        </Card>
 
-        <div className="text-center mb-4">
-          <span className="font-mono text-2xl tracking-widest" data-testid="text-answer-hint">
-            {answerHint}
-          </span>
-        </div>
+              <div className="relative rounded-md overflow-hidden border bg-white">
+                <canvas
+                  ref={canvasRef}
+                  width={400}
+                  height={400}
+                  className={`w-full aspect-square touch-none ${aiGuess ? "cursor-not-allowed" : "cursor-crosshair"}`}
+                  onMouseDown={startDrawing}
+                  onMouseMove={draw}
+                  onMouseUp={stopDrawing}
+                  onMouseLeave={stopDrawing}
+                  onTouchStart={startDrawing}
+                  onTouchMove={draw}
+                  onTouchEnd={stopDrawing}
+                  data-testid="canvas-drawing"
+                />
+              </div>
+            </CardContent>
+          </Card>
 
-        {message && (
-          <div className="text-center mb-4 text-sm text-muted-foreground">
-            {message}
+          <div className="space-y-4">
+            <AnimatePresence mode="wait">
+              {aiGuess ? (
+                <motion.div
+                  key="result"
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -20 }}
+                >
+                  <Card className={`overflow-visible ${aiGuess.correct ? "border-green-500 bg-green-50 dark:bg-green-900/20" : "border-red-500 bg-red-50 dark:bg-red-900/20"}`}>
+                    <CardContent className="p-4 text-center">
+                      {aiGuess.correct ? (
+                        <Check className="w-12 h-12 mx-auto mb-2 text-green-500" />
+                      ) : (
+                        <X className="w-12 h-12 mx-auto mb-2 text-red-500" />
+                      )}
+                      <h3 className="font-bold text-lg mb-1">
+                        {aiGuess.correct ? "AI Got It!" : "AI Missed!"}
+                      </h3>
+                      <p className="text-muted-foreground mb-2">
+                        AI guessed: <span className="font-semibold">{aiGuess.guess}</span>
+                      </p>
+                      {!aiGuess.correct && (
+                        <p className="text-sm text-muted-foreground">
+                          You were drawing: <span className="font-semibold">{targetWord}</span>
+                        </p>
+                      )}
+                      <Badge variant="outline" className="mt-2">
+                        Confidence: {aiGuess.confidence}
+                      </Badge>
+                      
+                      <Button 
+                        className="w-full mt-4" 
+                        onClick={handleNextRound}
+                        data-testid="button-next-round"
+                      >
+                        {round >= 10 ? "See Results" : "Next Round"}
+                      </Button>
+                    </CardContent>
+                  </Card>
+                </motion.div>
+              ) : (
+                <motion.div
+                  key="submit"
+                  initial={{ opacity: 0, y: 20 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -20 }}
+                >
+                  <Card className="overflow-visible">
+                    <CardContent className="p-4">
+                      <Button
+                        className="w-full"
+                        size="lg"
+                        onClick={handleSubmitDrawing}
+                        disabled={strokes.length === 0 || guessMutation.isPending}
+                        data-testid="button-submit-drawing"
+                      >
+                        {guessMutation.isPending ? (
+                          <>
+                            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                            AI is thinking...
+                          </>
+                        ) : (
+                          <>
+                            <Wand2 className="w-4 h-4 mr-2" />
+                            Let AI Guess!
+                          </>
+                        )}
+                      </Button>
+                      
+                      {strokes.length === 0 && (
+                        <p className="text-sm text-muted-foreground text-center mt-2">
+                          Draw something first!
+                        </p>
+                      )}
+                    </CardContent>
+                  </Card>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            <Card className="overflow-visible bg-purple-50 dark:bg-purple-900/20 border-purple-200 dark:border-purple-800">
+              <CardContent className="p-4">
+                <h4 className="font-semibold mb-2 text-sm">How to Play</h4>
+                <ul className="text-sm text-muted-foreground space-y-1">
+                  <li>1. Draw the word shown above</li>
+                  <li>2. Click "Let AI Guess!" when done</li>
+                  <li>3. Score 100 pts if AI guesses correctly</li>
+                  <li>4. Complete 10 rounds</li>
+                </ul>
+              </CardContent>
+            </Card>
           </div>
-        )}
-
-        <form onSubmit={handleGuess} className="flex gap-2 mb-4">
-          <Input
-            value={guess}
-            onChange={(e) => setGuess(e.target.value)}
-            placeholder="Type your guess..."
-            disabled={guessMutation.isPending}
-            className="flex-1"
-            data-testid="input-guess"
-          />
-          <Button 
-            type="submit" 
-            disabled={guessMutation.isPending || !guess.trim()}
-            data-testid="button-submit-guess"
-          >
-            {guessMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : "Guess"}
-          </Button>
-        </form>
-
-        <div className="flex justify-center">
-          <Button
-            variant="outline"
-            onClick={() => skipMutation.mutate()}
-            disabled={skipMutation.isPending || gameState.skipsRemaining <= 0}
-            data-testid="button-skip"
-          >
-            <SkipForward className="w-4 h-4 mr-2" />
-            Skip ({gameState.skipsRemaining} left)
-          </Button>
         </div>
       </div>
     </div>

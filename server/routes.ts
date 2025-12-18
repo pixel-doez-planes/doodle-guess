@@ -3,6 +3,7 @@ import { createServer, type Server } from "http";
 import { drawings, getRandomDrawings, checkGuess } from "./drawings";
 import { guessSchema, type RoundState, insertUserDrawingSchema, ROUND_DURATION_MS, SPEED_ROUND_DURATION_MS, SPEED_ROUND_COUNT } from "@shared/schema";
 import { storage } from "./storage";
+import { guessDrawing, isGeminiConfigured } from "./gemini";
 
 // In-memory game sessions
 interface GameSession {
@@ -450,7 +451,57 @@ export async function registerRoutes(
       gameOver,
       skipsRemaining: session.skipsRemaining,
     });
-  })
+  });
+
+  // AI Guess Your Drawing mode - Gemini analyzes player's drawing
+  app.post("/api/ai/guess-drawing", async (req, res) => {
+    if (!isGeminiConfigured()) {
+      return res.status(503).json({ error: "AI service not configured. Please add GEMINI_API_KEY." });
+    }
+
+    const { imageData, targetWord } = req.body;
+    
+    if (!imageData || typeof imageData !== "string") {
+      return res.status(400).json({ error: "Missing or invalid image data" });
+    }
+
+    if (!targetWord || typeof targetWord !== "string") {
+      return res.status(400).json({ error: "Missing target word" });
+    }
+
+    try {
+      // Remove data URL prefix if present
+      const base64Data = imageData.replace(/^data:image\/\w+;base64,/, "");
+      
+      const result = await guessDrawing(base64Data);
+      
+      // Check if AI guessed correctly (case-insensitive, handle plurals and common variations)
+      const aiGuess = result.guess.toLowerCase().trim();
+      const target = targetWord.toLowerCase().trim();
+      
+      const isCorrect = aiGuess === target || 
+                       aiGuess === target + "s" || 
+                       target === aiGuess + "s" ||
+                       aiGuess.includes(target) ||
+                       target.includes(aiGuess);
+      
+      res.json({
+        guess: result.guess,
+        confidence: result.confidence,
+        correct: isCorrect,
+        targetWord: targetWord,
+      });
+    } catch (error) {
+      console.error("AI guess error:", error);
+      res.status(500).json({ error: "Failed to analyze drawing" });
+    }
+  });
+
+  // Check if Gemini is configured
+  app.get("/api/ai/status", (req, res) => {
+    res.json({ configured: isGeminiConfigured() });
+  });
+
   // Get current drawing
   app.get("/api/drawings/:id", async (req, res) => {
     const id = parseInt(req.params.id, 10);
