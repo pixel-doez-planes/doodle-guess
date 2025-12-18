@@ -98,7 +98,13 @@ export async function registerRoutes(
     // Combine and shuffle all drawings
     const allDrawings = [...builtInDrawings, ...userDrawingsFormatted];
     const shuffled = allDrawings.sort(() => Math.random() - 0.5);
-    
+    const maxHintV = () => {
+      if (endlessMode) {
+        return 10
+      } else {
+        return 3
+      }
+    }
     // For endless mode, repeat drawings to fill the round count
     let gameDrawings = shuffled.slice(0, roundCount);
     if (endlessMode && shuffled.length < roundCount) {
@@ -118,7 +124,7 @@ export async function registerRoutes(
       attempts: 0,
       hintsUsed: 0,
       revealedLetters: [],
-      skipsRemaining: 3,
+      skipsRemaining: 5,
       roundStartTime: now,
       roundDurationMs: roundDuration,
     };
@@ -137,7 +143,7 @@ export async function registerRoutes(
         attempts: 0,
         hintsUsed: 0,
         revealedLetters: [],
-        maxHints: 3,
+        maxHints: maxHintV(),
         skipsRemaining: 3,
         answerLength: firstDrawing?.answer.length || 0,
         roundStartTime: now,
@@ -232,7 +238,7 @@ export async function registerRoutes(
           attempts: 0,
           hintsUsed: 0,
           revealedLetters: [],
-          maxHints: 3,
+          maxHints: 5,
           skipsRemaining: session.skipsRemaining,
           answerLength: nextDrawing?.answer.length || 0,
           roundStartTime: newRoundTime,
@@ -294,14 +300,14 @@ export async function registerRoutes(
     }).join('');
     
     res.json({
-      hintsRemaining: 3 - session.hintsUsed,
+      hintsRemaining: 5 - session.hintsUsed,
       revealedLetters: session.revealedLetters,
       answerHint,
       roundState: {
         attempts: session.attempts,
         hintsUsed: session.hintsUsed,
         revealedLetters: session.revealedLetters,
-        maxHints: 3,
+        maxHints: 5,
         skipsRemaining: session.skipsRemaining,
         answerLength: drawing.answer.length,
         roundStartTime: session.roundStartTime,

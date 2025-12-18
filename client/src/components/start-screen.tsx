@@ -28,7 +28,7 @@ export function StartScreen({ onStart, onSpeedStart, onEndlessStart, isLoading }
             <Pencil className="w-10 h-10 text-primary" />
           </motion.div>
           <h1 className="text-3xl md:text-4xl font-bold">
-            Doodle Guess
+            Gartic Phone (Solo)
           </h1>
         </div>
         <p className="text-muted-foreground max-w-md mx-auto">
