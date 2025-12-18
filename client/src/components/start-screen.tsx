@@ -124,6 +124,9 @@ export function StartScreen({ onStart, onSpeedStart, onEndlessStart, isLoading }
       >
         A solo Gartic Phone-inspired game
       </motion.p>
+      <a href="https://github.com/pixel-doez-planes/doodle-guess/" className="mt-4 text-xs text-muted-foreground">
+        GitHub
+      </a>
     </div>
   );
 }

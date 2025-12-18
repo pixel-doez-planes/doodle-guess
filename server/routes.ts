@@ -151,7 +151,9 @@ export async function registerRoutes(
       } as RoundState,
     });
   });
-
+  app.post("/api/games/ai/start", async (req, res) => {
+    const gemini 
+  })
   // Get current drawing
   app.get("/api/drawings/:id", async (req, res) => {
     const id = parseInt(req.params.id, 10);
