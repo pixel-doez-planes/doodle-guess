@@ -38,6 +38,16 @@ Key API endpoints:
 - `POST /api/game/guess` - Submit a guess for the current drawing
 - `POST /api/game/hint` - Request a hint (reveals 1-2 letters)
 - `POST /api/game/skip` - Skip current drawing
+- `POST /api/game/ai/start` - Start AI mode game session
+- `GET /api/game/ai/status` - Get current AI game state
+- `POST /api/game/ai/guess` - Submit guess in AI mode
+- `POST /api/game/ai/skip` - Skip drawing in AI mode
+
+### Routes
+- `/` - Main game (Normal, Speed Round, Endless modes)
+- `/ai` - Play Against AI mode
+- `/docs` - Game documentation
+- `/admin/doodle-docs-9x7k2m` - Drawings viewer (admin)
 
 ### Data Storage
 - **Current**: In-memory storage using JavaScript Maps for game sessions
