@@ -20,11 +20,15 @@ interface Stroke {
 }
 
 const WORDS = [
-  "cat", "dog", "house", "tree", "sun", "moon", "star", "flower", "car", "boat",
-  "fish", "bird", "apple", "banana", "pizza", "cake", "book", "phone", "chair", "table",
-  "heart", "cloud", "rain", "snow", "fire", "water", "mountain", "beach", "bridge", "clock",
-  "guitar", "piano", "drum", "hat", "shoe", "glasses", "umbrella", "balloon", "rocket", "plane",
-  "train", "bicycle", "soccer", "basketball", "tennis", "butterfly", "spider", "snake", "elephant", "lion"
+  "cat", "dog", "house", "tree", "sun", "moon", "car", "book", "phone",
+  "apple", "banana", "chair", "table", "clock", "heart", "star", "cloud",
+  "fish", "bird", "key", "door", "window", "hat", "shoe", "ball",
+  "guitar", "pizza", "cake", "flower", "butterfly", "elephant", "tiger",
+  "lion", "bear", "zebra", "giraffe", "monkey", "penguin", "whale",
+  "shark", "dolphin", "octopus", "snake", "lizard", "frog", "turtle",
+  "crocodile", "alligator", "hippo", "rhino", "kangaroo", "koala",
+  "panda", "monkey", "gorilla", "chicken", "cow", "pig", "sheep",
+  "horse", "donkey", "camel", "deer", "rabbit", "squirrel", "mouse", "bus", "clif", "bike", "train", "airplane", "boat", "rocket", "spaceship", "ufo", "alien", "robot", "monster", "ghost", "vampire", "zombie", "wizard", "witch", "knight", "princess", "prince", "king", "queen", "castle", "dragon", "unicorn", "mermaid", "fairy", "angel", "devil", "santa", "elf", "reindeer", "snowman", "snowflake", "snowball", "snowboard", "ski", "snowmobile", "snowplow", "snowblower", "snowman", "soccer", "basketball", "football", "baseball", "tennis", "golf", "swimming", "running", "jumping", "dancing", "singing", "painting", "drawing", "writing", "reading", "listening", "watching", "sleeping", "eating", "drinking", "cooking", "baking", "cleaning", "dusting", "vacuuming", "videogames", "boardgames", "puzzles", "crosswords", "sudoku", "chess", "checkers", "supermarket"
 ];
 
 function getRandomWord(): string {
@@ -43,7 +47,7 @@ export default function AIGame() {
   const [targetWord, setTargetWord] = useState(() => getRandomWord());
   const [round, setRound] = useState(1);
   const [score, setScore] = useState(0);
-  const [aiGuess, setAiGuess] = useState<{ guess: string; confidence: string; correct: boolean } | null>(null);
+  const [aiGuess, setAiGuess] = useState<{ guess: string; confidence: string; correct: boolean; blocked?: boolean } | null>(null);
   const [gameOver, setGameOver] = useState(false);
   const [results, setResults] = useState<{ word: string; aiGuess: string; correct: boolean }[]>([]);
 
@@ -61,9 +65,11 @@ export default function AIGame() {
     },
     onSuccess: (data) => {
       setAiGuess(data);
-      setResults(prev => [...prev, { word: targetWord, aiGuess: data.guess, correct: data.correct }]);
-      if (data.correct) {
-        setScore(s => s + 100);
+      if (!data.blocked) {
+        setResults(prev => [...prev, { word: targetWord, aiGuess: data.guess, correct: data.correct }]);
+        if (data.correct) {
+          setScore(s => s + 100);
+        }
       }
     },
   });
@@ -401,37 +407,62 @@ export default function AIGame() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -20 }}
                 >
-                  <Card className={`overflow-visible ${aiGuess.correct ? "border-green-500 bg-green-50 dark:bg-green-900/20" : "border-red-500 bg-red-50 dark:bg-red-900/20"}`}>
-                    <CardContent className="p-4 text-center">
-                      {aiGuess.correct ? (
-                        <Check className="w-12 h-12 mx-auto mb-2 text-green-500" />
-                      ) : (
-                        <X className="w-12 h-12 mx-auto mb-2 text-red-500" />
-                      )}
-                      <h3 className="font-bold text-lg mb-1">
-                        {aiGuess.correct ? "AI Got It!" : "AI Missed!"}
-                      </h3>
-                      <p className="text-muted-foreground mb-2">
-                        AI guessed: <span className="font-semibold">{aiGuess.guess}</span>
-                      </p>
-                      {!aiGuess.correct && (
-                        <p className="text-sm text-muted-foreground">
-                          You were drawing: <span className="font-semibold">{targetWord}</span>
+                  {aiGuess.blocked ? (
+                    <Card className="overflow-visible border-orange-500 bg-orange-50 dark:bg-orange-900/20">
+                      <CardContent className="p-4 text-center">
+                        <X className="w-12 h-12 mx-auto mb-2 text-orange-500" />
+                        <h3 className="font-bold text-lg mb-1">Content Blocked</h3>
+                        <p className="text-muted-foreground mb-2">
+                          Please keep drawings family-friendly.
                         </p>
-                      )}
-                      <Badge variant="outline" className="mt-2">
-                        Confidence: {aiGuess.confidence}
-                      </Badge>
-                      
-                      <Button 
-                        className="w-full mt-4" 
-                        onClick={handleNextRound}
-                        data-testid="button-next-round"
-                      >
-                        {round >= 10 ? "See Results" : "Next Round"}
-                      </Button>
-                    </CardContent>
-                  </Card>
+                        <p className="text-sm text-muted-foreground mb-4">
+                          This round will not count. Try drawing something appropriate.
+                        </p>
+                        <Button 
+                          className="w-full" 
+                          onClick={() => {
+                            setAiGuess(null);
+                            clearCanvas();
+                          }}
+                          data-testid="button-try-again"
+                        >
+                          Try Again
+                        </Button>
+                      </CardContent>
+                    </Card>
+                  ) : (
+                    <Card className={`overflow-visible ${aiGuess.correct ? "border-green-500 bg-green-50 dark:bg-green-900/20" : "border-red-500 bg-red-50 dark:bg-red-900/20"}`}>
+                      <CardContent className="p-4 text-center">
+                        {aiGuess.correct ? (
+                          <Check className="w-12 h-12 mx-auto mb-2 text-green-500" />
+                        ) : (
+                          <X className="w-12 h-12 mx-auto mb-2 text-red-500" />
+                        )}
+                        <h3 className="font-bold text-lg mb-1">
+                          {aiGuess.correct ? "AI Got It!" : "AI Missed!"}
+                        </h3>
+                        <p className="text-muted-foreground mb-2">
+                          AI guessed: <span className="font-semibold">{aiGuess.guess}</span>
+                        </p>
+                        {!aiGuess.correct && (
+                          <p className="text-sm text-muted-foreground">
+                            You were drawing: <span className="font-semibold">{targetWord}</span>
+                          </p>
+                        )}
+                        <Badge variant="outline" className="mt-2">
+                          Confidence: {aiGuess.confidence}
+                        </Badge>
+                        
+                        <Button 
+                          className="w-full mt-4" 
+                          onClick={handleNextRound}
+                          data-testid="button-next-round"
+                        >
+                          {round >= 10 ? "See Results" : "Next Round"}
+                        </Button>
+                      </CardContent>
+                    </Card>
+                  )}
                 </motion.div>
               ) : (
                 <motion.div

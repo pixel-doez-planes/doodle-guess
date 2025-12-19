@@ -475,6 +475,17 @@ export async function registerRoutes(
       
       const result = await guessDrawing(base64Data);
       
+      // If content was blocked, return early
+      if (result.blocked) {
+        return res.json({
+          guess: result.guess,
+          confidence: result.confidence,
+          correct: false,
+          blocked: true,
+          targetWord: targetWord,
+        });
+      }
+      
       // Check if AI guessed correctly (case-insensitive, handle plurals and common variations)
       const aiGuess = result.guess.toLowerCase().trim();
       const target = targetWord.toLowerCase().trim();
@@ -489,6 +500,7 @@ export async function registerRoutes(
         guess: result.guess,
         confidence: result.confidence,
         correct: isCorrect,
+        blocked: false,
         targetWord: targetWord,
       });
     } catch (error) {
